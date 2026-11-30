@@ -195,7 +195,7 @@ async function gamePay(id) {
 }
 /* Jede Runde kostet: Beim Öffnen eines Spiels wird bezahlt (G.ticket). Ist die Runde fertig (gameRecord), ist das
    Ticket verbraucht – „Nochmal“, eine andere Stufe usw. kosten dann wieder eine Münze. Lehrpersonen spielen gratis. */
-const GAME_PLAY_ACTIONS = new Set(['game-again', 'rain-start', 'fish-level', 'bl-level', 'blitz-level', 'rn-go', 'ws-mode', 'match-variant']);
+const GAME_PLAY_ACTIONS = new Set(['game-again', 'br-next', 'rain-start', 'fish-level', 'bl-level', 'blitz-level', 'rn-go', 'ws-mode', 'match-variant']);
 function gameTicketUsed() { G.ticket = false; }
 /** Vor einem Start-Knopf: gibt es noch ein Ticket? Sonst bezahlen. Liefert true, wenn gespielt werden darf. */
 async function gameTicketCheck(action) {

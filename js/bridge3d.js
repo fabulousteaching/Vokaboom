@@ -8,7 +8,7 @@
  */
 'use strict';
 
-const B3 = { D: 0.92, W: 2.3, CAM: { up: 4.4, back: 6.4, look: 8 } };
+const B3 = { D: 0.92, W: 2.3, CAM: { up: 5.7, back: 9.6, look: 6.2 } }; // Kamera weiter hinten und höher: man sieht mehr von der schon gebauten Brücke
 
 async function b3Mount(stage) {
   if (!stage || typeof gavOK !== 'function' || !gavOK() || typeof w3LoadRunner !== 'function') return null;
@@ -233,7 +233,8 @@ async function b3Mount(stage) {
   /* ---------- Bewegung, Kamera ---------- */
   const camPos = new T.Vector3(), camLook = new T.Vector3();
   let shake = 0, zoom = 0; // Kamera-Momente: Wackeln (bricht), Heranfahren (Schatzkiste)
-  const camTarget = () => { const p = hero.position; return [new T.Vector3(p.x + 0.35, p.y + B3.CAM.up, p.z + B3.CAM.back), new T.Vector3(p.x, p.y - 1.6, p.z - B3.CAM.look)]; };
+  let camHold = null; // beim Einsturz bleibt die Kamera oben stehen und schaut dem Avatar nach
+  const camTarget = () => { if (camHold) return camHold; const p = hero.position; return [new T.Vector3(p.x + 0.35, p.y + B3.CAM.up, p.z + B3.CAM.back), new T.Vector3(p.x, p.y - 1.6, p.z - B3.CAM.look)]; };
   { const [a, b] = camTarget(); camPos.copy(a); camLook.copy(b); }
   const tweens = [];
   const tween = (ms, fn) => new Promise((res) => tweens.push({ t: 0, ms: ms / 1000, fn, res }));
@@ -319,6 +320,27 @@ async function b3Mount(stage) {
       halves.forEach((h) => scene.remove(h));
       fig.setAnim('shy');
       setTimeout(() => ctl.alive && fig.anim === 'shy' && fig.setAnim('idle'), 900);
+    },
+    /** drittes falsches Brett: die Brücke stürzt ein, der Avatar fällt mit in die Tiefe */
+    async collapse() {
+      fig.setAnim('oops');
+      shake = 1.6;
+      tone([160, 110, 70], 0.5, 'sawtooth', 0.07);
+      if (typeof sfxx === 'function') sfxx('thud');
+      ghost.visible = false; ctl.next = s.n + 1;
+      { const [cp, cl] = camTarget(); camHold = [cp, cl.clone().add(new T.Vector3(0, -1.2, 1.5))]; }
+      const y0 = hero.position.y, z0 = hero.position.z;
+      const info = planks.map((p) => ({ p, y: p.position.y, d: Math.abs(p.position.z - z0) * 0.035 + Math.random() * 0.08, rx: (Math.random() - 0.5) * 5, rz: (Math.random() - 0.5) * 6, dx: (Math.random() - 0.5) * 1.6 }));
+      for (const it of info) puff(it.p.position.clone(), P.plank, 5, 0.6);
+      await tween(450, (k) => { hero.position.y = y0 + Math.sin(k * 30) * 0.03; info.forEach((it) => { it.p.rotation.z = Math.sin(k * 40 + it.d * 50) * 0.08; }); });
+      shake = 1.2;
+      await tween(1700, (k) => {
+        for (const it of info) { const kk = Math.max(0, (k - it.d) / (1 - it.d)); it.p.position.y = it.y - 16 * kk * kk; it.p.position.x = it.dx * kk; it.p.rotation.x = it.rx * kk; it.p.rotation.z = it.rz * kk; }
+        hero.position.y = y0 - 15 * k * k; hero.rotation.x = k * 2.2; hero.rotation.z = Math.sin(k * 9) * 0.5;
+      });
+      info.forEach((it) => { it.p.visible = false; }); planks.length = 0;
+      hero.visible = false;
+      if (typeof sfxx === 'function') sfxx('whoosh');
     },
     /** fertig: ans andere Ufer laufen, Kiste geht auf, jubeln */
     async finish() {

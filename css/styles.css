@@ -1716,3 +1716,10 @@ html.playing .game-mode :is(.rn, .balloon-sky) { min-height: 0; max-height: none
 .coin-modes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .5rem .9rem; }
 .coin-mode { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .coin-mode select { min-width: 7.5rem; }
+
+/* Brückenbau: drei Leben */
+.br-lives { display: inline-flex; gap: .2rem; font-size: 1.15rem; line-height: 1; }
+.br-life { color: #FF5A5F; transition: transform .25s, opacity .25s, filter .25s; }
+.br-life.lost { opacity: .28; filter: grayscale(1); transform: scale(.8); }
+.br-lives.hit { animation: br-lives-hit .45s; }
+@keyframes br-lives-hit { 30% { transform: scale(1.25) rotate(-6deg); } 60% { transform: scale(.95) rotate(4deg); } }

@@ -33,6 +33,8 @@ function startBridge(set) {
   bridgeBegin(set, theme, n, sk.stage);
 }
 
+const BRIDGE_LIVES = 3; // so viele falsche Bretter hält die Brücke aus – beim dritten stürzt sie ein
+const bridgeLivesHTML = (wrong) => Array.from({ length: BRIDGE_LIVES }, (_, i) => `<span class="br-life ${i < BRIDGE_LIVES - wrong ? '' : 'lost'}">❤</span>`).join('');
 function bridgeBegin(set, theme, n, stage) {
   stopGame();
   G.id = 'bridge';
@@ -41,7 +43,7 @@ function bridgeBegin(set, theme, n, stage) {
   Object.assign(G.s, { set, lang: langOf(set), words, pk: makePicker(words), theme, T, n, stage, placed: 0, wrong: 0, q: 0, busy: false, done: false, walking: false, cur: null });
   const av = avatarSVG(fishAvatar(), { bg: false, label: 'Dein Avatar' });
   $('#view').innerHTML = gameShell('Brückenbau', `
-    <div class="br-hud"><span class="br-theme">${esc(T.name)}</span><span class="br-count" id="br-count">0 / ${n} Bretter</span></div>
+    <div class="br-hud"><span class="br-theme">${esc(T.name)}</span><span class="br-lives" id="br-lives" aria-label="3 Leben">${bridgeLivesHTML(0)}</span><span class="br-count" id="br-count">0 / ${n} Bretter</span></div>
     <div class="br-stage br-${theme}" id="br-stage">
       <svg class="br-svg" id="br-svg" aria-hidden="true"></svg>
       <div class="br-avatar" id="br-avatar">${av}</div>
@@ -193,7 +195,9 @@ async function bridgeAnswer(ok, note = '') {
     if (panel) panel.insertAdjacentHTML('beforeend', `<p class="br-note bad">Richtig ist: <b lang="${s.lang}">${esc(gameForm(s.cur))}</b></p>`);
     brAnim('oops', 700, 'shy');
     setTimeout(() => brAnim('shy', 1200), 700);
+    const lv = $('#br-lives'); if (lv) { lv.innerHTML = bridgeLivesHTML(s.wrong); lv.setAttribute('aria-label', `${Math.max(0, BRIDGE_LIVES - s.wrong)} Leben`); lv.classList.remove('hit'); void lv.offsetWidth; lv.classList.add('hit'); }
     if (s.b3?.alive) await s.b3.fail(s.placed); else await bridgeFallPlank(s.placed);
+    if (s.wrong >= BRIDGE_LIVES) { bridgeCollapse(); return; }
   }
   gLater(() => bridgeAsk(), ok ? 250 : 900);
 }
@@ -235,6 +239,34 @@ function bridgeDust(x, y) {
     fx.appendChild(d); setTimeout(() => d.remove(), 700);
   }
 }
+/** Drei Bretter verloren: die Brücke stürzt ein und der Avatar fällt mit */
+async function bridgeCollapse() {
+  const s = G.s;
+  if (s.done) return;
+  s.done = true; s.walking = true;
+  const panel = $('#br-panel');
+  if (panel) panel.innerHTML = '<p class="br-q"><strong>Oh nein!</strong><small>Die Brücke hält nicht mehr …</small></p>';
+  sfx.bad();
+  if (s.b3?.alive) await s.b3.collapse();
+  else {
+    const av = $('#br-avatar'), top0 = parseFloat(av?.style.top) || 0;
+    await brTween(1500, (k) => {
+      $$('.br-plank').forEach((el, i) => { const p = s.slot(+el.dataset.i || i); el.setAttribute('transform', `translate(${p.x + k * (i % 2 ? 22 : -22)} ${p.y + k * k * s.H}) rotate(${p.a + k * (i % 2 ? 200 : -200)})`); });
+      if (av) { av.style.top = `${top0 + k * k * s.H}px`; av.style.transform = `rotate(${k * 160}deg)`; }
+    });
+    $$('.br-plank').forEach((el) => { el.style.display = 'none'; });
+    if (av) av.style.visibility = 'hidden';
+  }
+  if (G.id !== 'bridge' || G.s !== s) return;
+  gameRecord(s.set, 'bridge', Math.max(0, s.placed * 10 - s.wrong * 5)); // Runde ist vorbei („Nochmal“ kostet wieder)
+  const box = $('#br-end');
+  if (!box) return;
+  box.hidden = false;
+  box.innerHTML = `<div class="br-endbox"><div class="br-stars">💥</div>
+    <h2>Die Brücke ist eingestürzt!</h2>
+    <p class="lead">Drei Bretter sind gebrochen. Du hast ${s.placed} von ${s.n} Brettern geschafft.</p>
+    <div class="row center"><button class="btn primary" data-action="br-next">${icon('shuffle')} Nochmal versuchen</button><button class="btn ghost" data-action="games">Anderes Spiel</button></div></div>`;
+}
 /** Brücke fertig: der Avatar läuft hinüber */
 async function bridgeWalk() {
   const s = G.s, av = $('#br-avatar');
@@ -261,7 +293,7 @@ async function bridgeWalk() {
   else if (!s.b3) { av.classList.remove('walk'); av.classList.add('jump'); }
   $('.br-goal')?.classList.add('open');
   if (typeof confetti === 'function') confetti();
-  const stars = s.wrong === 0 ? 3 : s.wrong <= 2 ? 2 : 1;
+  const stars = s.wrong === 0 ? 3 : s.wrong === 1 ? 2 : 1;
   const record = gameRecord(s.set, 'bridge', s.n * 10 - s.wrong * 5 + stars * 10);
   gLater(() => {
     const box = $('#br-end');
