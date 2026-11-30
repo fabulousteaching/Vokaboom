@@ -10,8 +10,8 @@ window.VOKABELWELT_CONFIG = {
   supabaseUrl: 'https://cppgdrwpwcshtbavesrm.supabase.co',
   supabaseKey: 'sb_publishable_66QwDLf_H_O1aNdn2mP1LA_A40he3mM',   // «Publishable key», darf öffentlich sein
   // Einmaleins (Mathe-Tool im selben Supabase-Projekt): für den QR-Code „1×1 Rechnen“ auf den Login-Kärtchen
-  // und den Knopf für Kinder. Die github.io-Adresse leitet auf die eigene Adresse weiter, sobald es eine gibt.
+  // und den Knopf zum Wechseln (Lehrperson und Kinder).
   // Cloud-Stimme (Google Text-to-Speech über die Supabase-Funktion „vokaboom-tts“). false = KI-Stimme im Browser (Kokoro).
   cloudTts: true,
-  einmaleinsUrl: 'https://fabulousteaching.github.io/Einmaleins/',   // Teilmal (früher Einmaleins); leitet auf die eigene Adresse teilmal.fabulousteaching.ch weiter
+  einmaleinsUrl: 'https://teilmal.fabulousteaching.ch/',   // Teilmal (früher Einmaleins) – direkt die eigene Adresse: die alte github.io-Adresse gibt es seit dem Umbenennen nicht mehr
 };
