@@ -540,6 +540,8 @@ function classErrorText(e) {
    Eingeladene dürfen alles ausser: Klasse löschen, einladen, entfernen. (SQL: supabase/vokabelwelt.sql)
    ========================================================= */
 const classMine = (c) => !c.teacher_id || c.teacher_id === cloud.uid;
+// dieses Tool, das andere Tool, und: Gibt es zu dieser Klasse eine verbundene Klasse im anderen Tool?
+const TEAM = { rpc: 'vokaboom', me: 'Vokaboom', other: 'Teilmal', linked: (c) => !!klass.e1?.linked?.has(c.id) };
 const INVITE_KEY = 'vokaboom.invite';
 const inviteUrl = (tok) => `${siteUrl()}#invite=${tok}`;
 function teamErrorText(e) {
@@ -553,7 +555,7 @@ function teamErrorText(e) {
   if (/invite_expired/.test(m)) return 'Diese Einladung ist abgelaufen. Bitte lass dich neu einladen.';
   if (/invite_unknown/.test(m)) return 'Diese Einladung gibt es nicht mehr.';
   if (/not_allowed/.test(m)) return 'Das darf nur die Lehrperson, der die Klasse gehört.';
-  if (/vokaboom_(invite|class_team|team_)|could not find|PGRST202/i.test(`${m} ${e?.code || ''}`)) return 'Dafür zuerst supabase/vokabelwelt.sql in Supabase nochmals ausführen.';
+  if (/_(invite_|class_team|team_remove)|could not find|PGRST202/i.test(`${m} ${e?.code || ''}`)) return 'Dafür zuerst das SQL-Skript dieses Tools in Supabase nochmals ausführen.';
   return classErrorText(e);
 }
 async function loadTeam(cid, force = false) {
@@ -561,7 +563,7 @@ async function loadTeam(cid, force = false) {
   klass.team[cid] = 'loading';
   try {
     const c = await cloudClient();
-    const { data, error } = await c.rpc('vokaboom_class_team', { p_class: cid });
+    const { data, error } = await c.rpc(`${TEAM.rpc}_class_team`, { p_class: cid });
     if (error) throw error;
     klass.team[cid] = data || { teachers: [], invites: [] };
   } catch (e) { klass.team[cid] = { error: teamErrorText(e) }; }
@@ -597,7 +599,8 @@ function openTeamInvite(cid) {
       <p>Wen möchtest du zur Klasse <strong>${esc(c.name)}</strong> einladen?</p>
       <label class="field" for="team-email"><span class="label">E-Mail-Adresse der Lehrperson</span>
         <input id="team-email" type="email" inputmode="email" required placeholder="vorname.name@schule.ch"></label>
-      <p class="small muted">Sie bekommt einen Einladungslink. Hat sie noch kein Vokaboom-Konto, kann sie mit genau dieser Adresse eines erstellen.</p>
+      ${typeof toolBoth === 'function' && toolBoth() && TEAM.linked(c) ? `<label class="switch"><input type="checkbox" id="team-both"><span>Auch in ${TEAM.other} einladen<small>Die Klasse ist mit ${TEAM.other} verbunden. Angehakt betreut die Lehrperson sie in beiden Tools mit, sonst nur in ${TEAM.me}.</small></span></label>` : ''}
+      <p class="small muted">Sie bekommt einen Einladungslink. Hat sie noch kein Konto, kann sie mit genau dieser Adresse eines erstellen.</p>
       <p class="form-error" id="team-error" role="alert"></p>
       <div class="row end"><button type="button" class="btn ghost" data-action="close-modal">Abbrechen</button><button class="btn primary" type="submit">Einladung erstellen</button></div>
     </form>`, { label: 'Lehrperson einladen', cls: 'team-modal' });
@@ -608,26 +611,27 @@ function openTeamInvite(cid) {
     btn.disabled = true; err.textContent = '';
     try {
       const cl = await cloudClient();
-      const { data, error } = await cl.rpc('vokaboom_invite_create', { p_class: cid, p_email: email });
+      const both = !!$('#team-both')?.checked;
+      const { data, error } = await cl.rpc(`${TEAM.rpc}_invite_create`, { p_class: cid, p_email: email, p_both: both });
       if (error) throw error;
       loadTeam(cid, true);
-      openTeamInviteLink(cid, email, data);
+      openTeamInviteLink(cid, email, data, both);
     } catch (ex) { err.textContent = teamErrorText(ex); btn.disabled = false; }
   });
   setTimeout(() => $('#team-email')?.focus(), 60);
 }
 /** Fenster: Einladung verschicken (eigenes Mailprogramm) oder Link kopieren */
-function openTeamInviteLink(cid, email, token) {
+function openTeamInviteLink(cid, email, token, both = false) {
   const c = klass.list.find((x) => x.id === cid); if (!c || !token) return;
   const url = inviteUrl(token);
-  const subject = `Einladung zur Klasse ${c.name} in Vokaboom`;
-  const text = `Hallo\n\nIch lade dich ein, in Vokaboom mit mir die Klasse «${c.name}» zu betreuen.\n\nKlick auf diesen Link und melde dich mit der Adresse ${email} an (oder erstelle damit ein Konto):\n${url}\n\nDer Link gilt 30 Tage.\n\nLiebe Grüsse`;
+  const where = both ? `${TEAM.me} und ${TEAM.other}` : TEAM.me;
+  const subject = `Einladung zur Klasse ${c.name} in ${where}`;
+  const text = `Hallo\n\nIch lade dich ein, in ${where} mit mir die Klasse «${c.name}» zu betreuen.\n\nKlick auf diesen Link und melde dich mit der Adresse ${email} an (oder erstelle damit ein Konto):\n${url}\n\nDer Link gilt 30 Tage.\n\nLiebe Grüsse`;
   const mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-  ui.share = { url };
   openModal(`<header class="modal-head"><h2>Einladung verschicken</h2><button type="button" class="icon-btn" data-action="close-modal" aria-label="Schließen">${icon('x')}</button></header>
     <div class="modal-body">
-      <p>Die Einladung für <strong>${esc(email)}</strong> ist bereit. Schick sie jetzt ab:</p>
-      <div class="row"><a class="btn primary" href="${esc(mailto)}">${icon('mail')} E-Mail schreiben</a><button type="button" class="btn secondary" data-action="copy-link">${icon('copy')} Link kopieren</button></div>
+      <p>Die Einladung für <strong>${esc(email)}</strong> ist bereit${both ? ` (für ${TEAM.me} und ${TEAM.other})` : ''}. Schick sie jetzt ab:</p>
+      <div class="row"><a class="btn primary" href="${esc(mailto)}">${icon('mail')} E-Mail schreiben</a><button type="button" class="btn secondary" data-action="team-copy" data-url="${esc(url)}">${icon('copy')} Link kopieren</button></div>
       <p class="small muted">„E-Mail schreiben“ öffnet dein Mailprogramm mit fertigem Text – du musst nur noch senden. Der Link gilt 30 Tage und nur für das Konto mit dieser Adresse.</p>
       <input class="invite-link" type="text" readonly value="${esc(url)}" aria-label="Einladungslink" onclick="this.select()">
       <div class="row end"><button type="button" class="btn ghost" data-action="close-modal">Fertig</button></div>
@@ -636,7 +640,7 @@ function openTeamInviteLink(cid, email, token) {
 async function teamRemove(cid, tid, leave = false) {
   try {
     const cl = await cloudClient();
-    const { error } = await cl.rpc('vokaboom_team_remove', { p_class: cid, p_teacher: tid });
+    const { error } = await cl.rpc(`${TEAM.rpc}_team_remove`, { p_class: cid, p_teacher: tid });
     if (error) throw error;
     if (leave) { klass.loaded = false; ui.view = 'classes'; toast('Du hast die Klasse verlassen.'); await loadClasses(); render(); return; }
     toast('Lehrperson entfernt.'); loadTeam(cid, true);
@@ -645,10 +649,15 @@ async function teamRemove(cid, tid, leave = false) {
 async function teamInviteDelete(cid, token) {
   try {
     const cl = await cloudClient();
-    const { error } = await cl.rpc('vokaboom_invite_delete', { p_token: token });
+    const { error } = await cl.rpc(`${TEAM.rpc}_invite_delete`, { p_token: token });
     if (error) throw error;
     toast('Einladung zurückgezogen.'); loadTeam(cid, true);
   } catch (e) { toast(teamErrorText(e), 'bad'); }
+}
+function teamCopy(text) {
+  const done = () => toast('Link kopiert.');
+  const fallback = () => { const el = document.querySelector('.invite-link'); if (el) { el.select(); try { document.execCommand('copy'); done(); } catch { /* von Hand kopieren */ } } };
+  try { navigator.clipboard.writeText(text).then(done, fallback); } catch { fallback(); }
 }
 /* ---------- Einladung annehmen: …#invite=<Schlüssel> ---------- */
 function inviteFromHash() {
@@ -672,22 +681,22 @@ async function inviteTry() {
     const cl = await cloudClient();
     if (!cloud.uid) {
       if (SSO.teacherSignedIn(AUTH_KEY)) return; // Anmeldung wird gerade wiederhergestellt: kommt gleich nochmal
-      const { data: info } = await cl.rpc('vokaboom_invite_info', { p_token: tok });
+      const { data: info } = await cl.rpc(`${TEAM.rpc}_invite_info`, { p_token: tok });
       if (!info) { drop(); toast('Diese Einladung gibt es nicht mehr.', 'bad'); return; }
       if (info.state !== 'open') { drop(); toast(info.state === 'used' ? 'Diese Einladung wurde schon benutzt.' : 'Diese Einladung ist abgelaufen.', 'bad'); return; }
       openModal(`<header class="modal-head"><h2>Einladung zur Klasse ${esc(info.class)}</h2><button type="button" class="icon-btn" data-action="close-modal" aria-label="Schließen">${icon('x')}</button></header>
         <div class="modal-body">
-          <p>Du wurdest eingeladen, in Vokaboom die Klasse <strong>${esc(info.class)}</strong> mitzubetreuen.</p>
+          <p>Du wurdest eingeladen, in ${info.both ? `${TEAM.me} und ${TEAM.other}` : TEAM.me} die Klasse <strong>${esc(info.class)}</strong> mitzubetreuen.</p>
           <p>Die Einladung gilt für <strong>${esc(info.email)}</strong>. Melde dich mit dieser Adresse an – oder erstelle damit ein Konto.</p>
           <div class="row"><button type="button" class="btn primary" data-action="login" data-mode="login">Anmelden</button><button type="button" class="btn secondary" data-action="login" data-mode="create">Konto erstellen</button></div>
           <p class="small muted">Nach dem Anmelden wirst du automatisch zur Klasse hinzugefügt.</p>
         </div>`, { label: 'Einladung', cls: 'team-modal' });
       return;
     }
-    const { data, error } = await cl.rpc('vokaboom_invite_accept', { p_token: tok });
+    const { data, error } = await cl.rpc(`${TEAM.rpc}_invite_accept`, { p_token: tok });
     if (error) {
       if (/wrong_email/.test(error.message || '')) {
-        const { data: info } = await cl.rpc('vokaboom_invite_info', { p_token: tok });
+        const { data: info } = await cl.rpc(`${TEAM.rpc}_invite_info`, { p_token: tok });
         openModal(`<header class="modal-head"><h2>Andere E-Mail-Adresse</h2><button type="button" class="icon-btn" data-action="close-modal" aria-label="Schließen">${icon('x')}</button></header>
           <div class="modal-body"><p>Die Einladung${info?.class ? ` zur Klasse <strong>${esc(info.class)}</strong>` : ''} gilt für <strong>${esc(info?.email || 'eine andere Adresse')}</strong>. Du bist als <strong>${esc(cloud.user)}</strong> angemeldet.</p>
           <p>Melde dich ab und mit der richtigen Adresse wieder an – die Einladung bleibt solange gespeichert.</p>
@@ -699,7 +708,7 @@ async function inviteTry() {
     drop();
     closeModal(true);
     klass.loaded = false; await loadClasses();
-    toast(data?.already ? `Du bist schon in der Klasse „${data.name}“.` : `Willkommen! Du betreust jetzt die Klasse „${data?.name || ''}“ mit.`);
+    toast(data?.already ? `Du bist schon in der Klasse „${data.name}“.` : `Willkommen! Du betreust jetzt die Klasse „${data?.name || ''}“ mit${data?.other ? ` – auch in ${TEAM.other}` : ''}.`);
     if (data?.class_id && klass.list.some((x) => x.id === data.class_id)) { ui.classId = data.class_id; klass.tab = 'kids'; go('class'); } else render();
   } catch (e) { /* offline: beim nächsten Laden nochmals */ }
   finally { inviteBusy = false; }
@@ -1586,6 +1595,7 @@ const classActions = {
   'team-invite-del': (el) => teamInviteDelete(el.dataset.cls, el.dataset.token),
   'team-remove': (el) => teamRemove(el.dataset.cls, el.dataset.id),
   'team-leave': (el) => teamRemove(el.dataset.cls, el.dataset.id, true),
+  'team-copy': (el) => teamCopy(el.dataset.url),
   'invite-forget': () => { try { localStorage.removeItem(INVITE_KEY); } catch { /* */ } closeModal(true); },
   'class-delete': (el) => { klass.confirm = el.dataset.id; render(); },
   'class-delete-no': () => { klass.confirm = ''; render(); },

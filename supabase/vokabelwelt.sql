@@ -291,6 +291,8 @@ create table if not exists public.vokaboom_class_invites (
   accepted_by uuid references auth.users (id) on delete set null
 );
 create index if not exists vokaboom_class_invites_class on public.vokaboom_class_invites (class_id);
+-- Einladung gilt auch für die verbundene Klasse im anderen Tool (Teilmal), wenn es eine gibt
+alter table public.vokaboom_class_invites add column if not exists both_tools boolean not null default false;
 alter table public.vokaboom_class_teachers enable row level security; -- keine Policies: nur über die Funktionen unten
 alter table public.vokaboom_class_invites enable row level security;  -- keine Policies: nur über die Funktionen unten
 revoke all on public.vokaboom_class_teachers, public.vokaboom_class_invites from anon, authenticated;
@@ -460,7 +462,8 @@ $$;
 -- Klasse mit weiteren Lehrpersonen teilen
 -- =============================================================================================
 -- Einladung anlegen (nur die Lehrperson, der die Klasse gehört). Liefert den Schlüssel für den Einladungslink.
-create or replace function public.vokaboom_invite_create(p_class uuid, p_email text)
+drop function if exists public.vokaboom_invite_create(uuid, text);
+create or replace function public.vokaboom_invite_create(p_class uuid, p_email text, p_both boolean default false)
 returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare em text := lower(btrim(coalesce(p_email, ''))); tok uuid; mine text;
@@ -476,11 +479,14 @@ begin
   end if;
   delete from public.vokaboom_class_invites i where i.class_id = p_class and i.accepted_at is null and i.created_at < now() - interval '30 days';
   select i.token into tok from public.vokaboom_class_invites i where i.class_id = p_class and i.email = em and i.accepted_at is null;
-  if tok is not null then return tok; end if;
+  if tok is not null then
+    update public.vokaboom_class_invites set both_tools = coalesce(p_both, false) where token = tok;
+    return tok;
+  end if;
   if (select count(*) from public.vokaboom_class_invites i where i.class_id = p_class and i.accepted_at is null) >= 10 then
     raise exception 'too_many' using errcode = 'P0001';
   end if;
-  insert into public.vokaboom_class_invites (class_id, email, created_by) values (p_class, em, auth.uid()) returning token into tok;
+  insert into public.vokaboom_class_invites (class_id, email, created_by, both_tools) values (p_class, em, auth.uid(), coalesce(p_both, false)) returning token into tok;
   return tok;
 end;
 $$;
@@ -489,7 +495,7 @@ $$;
 create or replace function public.vokaboom_invite_info(p_token uuid)
 returns jsonb
 language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object('class', c.name, 'email', i.email,
+  select jsonb_build_object('class', c.name, 'email', i.email, 'both', i.both_tools,
       'state', case when i.accepted_at is not null then 'used' when i.created_at < now() - interval '30 days' then 'expired' else 'open' end)
     from public.vokaboom_class_invites i join public.vokaboom_classes c on c.id = i.class_id where i.token = p_token;
 $$;
@@ -498,7 +504,7 @@ $$;
 create or replace function public.vokaboom_invite_accept(p_token uuid)
 returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare inv public.vokaboom_class_invites; cl public.vokaboom_classes; mine text;
+declare inv public.vokaboom_class_invites; cl public.vokaboom_classes; mine text; n integer := 0;
 begin
   if auth.uid() is null then raise exception 'login' using errcode = '42501'; end if;
   select * into inv from public.vokaboom_class_invites i where i.token = p_token;
@@ -513,7 +519,14 @@ begin
   if mine is distinct from inv.email then raise exception 'wrong_email' using errcode = 'P0001'; end if;
   insert into public.vokaboom_class_teachers (class_id, teacher_id) values (cl.id, auth.uid()) on conflict do nothing;
   update public.vokaboom_class_invites set accepted_at = now(), accepted_by = auth.uid() where token = p_token;
-  return jsonb_build_object('class_id', cl.id, 'name', cl.name, 'already', false);
+  -- auch für die verbundene Teilmal-Klasse derselben Lehrperson (wenn so eingeladen und Teilmal eingerichtet ist)
+  if inv.both_tools and to_regclass('public.einmaleins_class_teachers') is not null then
+    execute 'insert into public.einmaleins_class_teachers (class_id, teacher_id)
+      select c.id, $2 from public.einmaleins_classes c where c.vokaboom_class = $1 and c.teacher_id = $3 on conflict do nothing'
+      using cl.id, auth.uid(), cl.teacher_id;
+    get diagnostics n = row_count;
+  end if;
+  return jsonb_build_object('class_id', cl.id, 'name', cl.name, 'already', false, 'other', n > 0);
 end;
 $$;
 
@@ -569,9 +582,9 @@ language sql stable security definer set search_path = '' as $$
       and (v.user_id = c.teacher_id or v.user_id in (select t.teacher_id from public.vokaboom_class_teachers t where t.class_id = c.id));
 $$;
 
-revoke execute on function public.vokaboom_invite_create(uuid, text), public.vokaboom_invite_accept(uuid), public.vokaboom_class_team(uuid),
+revoke execute on function public.vokaboom_invite_create(uuid, text, boolean), public.vokaboom_invite_accept(uuid), public.vokaboom_class_team(uuid),
   public.vokaboom_team_remove(uuid, uuid), public.vokaboom_invite_delete(uuid), public.vokaboom_class_sets() from public, anon;
-grant execute on function public.vokaboom_invite_create(uuid, text), public.vokaboom_invite_accept(uuid), public.vokaboom_class_team(uuid),
+grant execute on function public.vokaboom_invite_create(uuid, text, boolean), public.vokaboom_invite_accept(uuid), public.vokaboom_class_team(uuid),
   public.vokaboom_team_remove(uuid, uuid), public.vokaboom_invite_delete(uuid), public.vokaboom_class_sets() to authenticated;
 revoke execute on function public.vokaboom_invite_info(uuid) from public;
 grant execute on function public.vokaboom_invite_info(uuid) to anon, authenticated;
