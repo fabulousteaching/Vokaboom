@@ -451,7 +451,7 @@ function kidHomeHTML() {
 /* =========================================================
    Klassen der Lehrperson
    ========================================================= */
-const klass = { list: [], students: {}, progress: {}, loaded: false, loading: null, error: '', tab: 'kids', statSet: '', kidDetail: '', statRange: 'today', cellDetail: null, confirm: '', busy: false };
+const klass = { list: [], students: {}, progress: {}, loaded: false, loading: null, error: '', tab: 'kids', statSet: '', kidDetail: '', statMode: 'last', statDays: 2, cellDetail: null, confirm: '', busy: false };
 const classById = (id) => klass.list.find((c) => c.id === id);
 const currentClass = () => classById(ui.classId);
 const studentsOf = (cid) => klass.students[cid] || [];
@@ -1273,23 +1273,53 @@ function wordDifficulty(c, setIds) {
 function classStatsHTML(c, kids) {
   const prog = klass.progress[c.id];
   const sets = (c.set_ids || []).map(getSet).filter(Boolean);
-  const range = PLOG_RANGES.some((r) => r[0] === klass.statRange) ? klass.statRange : 'today';
-  const days = plogDays(range), rangeName = { today: 'heute', '3d': 'in den letzten 3 Tagen', week: 'in der letzten Woche', month: 'im letzten Monat' }[range];
+  // Zwei Ansichten: „Zuletzt geübt“ (wann zuletzt, wie lange an dem Tag) oder eine Zeitspanne (letzte 1–60 Tage, per Regler)
+  const last = klass.statMode !== 'range', nDays = Math.max(1, Math.min(60, klass.statDays | 0 || 2));
+  const days = plogDaysN(nDays), rangeName = plogSpanName(nDays);
+  const QUICK = [[1, 'Heute'], [2, 'Seit gestern'], [3, '3 Tage'], [7, 'Woche'], [14, '2 Wochen'], [30, 'Monat']];
   const head = `<div class="stats-head"><h2>Übersicht</h2><button class="btn small ghost" data-action="stats-refresh">${icon('flip')} Aktualisieren</button></div>
-    <div class="seg stat-range" role="tablist" aria-label="Zeitspanne">${PLOG_RANGES.map(([id, label]) => `<button class="seg-btn" role="tab" data-action="stats-range" data-range="${id}" aria-pressed="${range === id}" aria-selected="${range === id}">${label}</button>`).join('')}</div>`;
+    <div class="stat-ctl">
+      <div class="seg stat-mode" role="tablist" aria-label="Ansicht">
+        <button class="seg-btn" role="tab" data-action="stats-mode" data-mode="last" aria-pressed="${last}" aria-selected="${last}">🕒 Zuletzt geübt</button>
+        <button class="seg-btn" role="tab" data-action="stats-mode" data-mode="range" aria-pressed="${!last}" aria-selected="${!last}">📅 Zeitspanne</button>
+      </div>
+      ${last ? '<p class="stat-ctl-note small muted">Wann hat jedes Kind zuletzt geübt – und wie lange an diesem Tag?</p>' : `<div class="stat-span">
+        <div class="stat-span-top"><strong id="stat-span-name">${nDays === 1 ? 'Heute' : nDays === 2 ? 'Gestern und heute' : `Letzte ${nDays} Tage`}</strong><span class="muted small" id="stat-span-dates">${plogSpanDates(nDays)}</span></div>
+        <input type="range" id="stat-days" min="1" max="60" step="1" value="${nDays}" aria-label="Zeitspanne in Tagen">
+        <div class="stat-quick">${QUICK.map(([n, l]) => `<button type="button" class="chip-btn ${n === nDays ? 'on' : ''}" data-action="stats-days" data-n="${n}">${l}</button>`).join('')}</div>
+      </div>`}
+    </div>`;
   if (klass.statsError) return `<div class="panel">${head}<p class="banner bad">${icon('x')} ${esc(klass.statsError)}</p></div>`;
   if (!prog) return `<div class="panel">${head}<p class="muted"><span class="spinner"></span> Wird geladen …</p></div>`;
   if (!kids.length || !sets.length) return `<div class="panel">${head}<p class="empty">${!kids.length ? 'Noch keine Kinder in dieser Klasse.' : 'Noch keine Portion freigegeben (Bereich „Portionen“).'}</p></div>`;
 
-  const timeOf = (st, set) => plogSum(prog[st.id]?.[set.id], days);
-  const kidTime = (st) => sets.reduce((a, set) => (kidHidesSet(c, st.id, set.id) ? a : a + timeOf(st, set).sec), 0);
+  const kidSets = (st) => sets.filter((set) => !kidHidesSet(c, st.id, set.id));
+  const lastOf = (st) => plogLast(kidSets(st).map((set) => prog[st.id]?.[set.id]));           // { day, sec } oder null
+  const lastOfSet = (st, set) => plogLast([prog[st.id]?.[set.id]]);
+  // Tage, die für ein Kind / eine Portion zählen: in „Zuletzt geübt“ nur der letzte Übungstag
+  const daysFor = (st, set) => { if (!last) return days; const l = set ? lastOfSet(st, set) : lastOf(st); return new Set(l ? [l.day] : []); };
+  const timeOf = (st, set) => plogSum(prog[st.id]?.[set.id], daysFor(st, set));
+  const kidTime = (st) => (last ? lastOf(st)?.sec || 0 : kidSets(st).reduce((a, set) => a + timeOf(st, set).sec, 0));
+  const maxSec = Math.max(1, ...kids.map(kidTime));
   const totalSec = kids.reduce((a, st) => a + kidTime(st), 0), active = kids.filter((st) => kidTime(st) > 0).length;
-  const summary = `<p class="stat-summary"><b>${plogMin(totalSec)}</b> ${rangeName} geübt · ${active} von ${kids.length} ${kids.length === 1 ? 'Kind' : 'Kindern'}${active ? ` · im Schnitt ${plogMin(totalSec / active)} pro Kind, das geübt hat` : ''}</p>`;
+  const recent = kids.filter((st) => { const l = lastOf(st); return l && plogAgoDays(l.day) <= 1; }).length, never = kids.filter((st) => !lastOf(st)).length;
+  const tile = (big, small) => `<div class="stat-tile"><b>${big}</b><span>${small}</span></div>`;
+  const summary = `<div class="stat-tiles">${last
+    ? tile(`${recent} von ${kids.length}`, 'haben heute oder gestern geübt') + tile(String(kids.length - recent - never), 'haben länger nicht geübt') + (never ? tile(String(never), 'noch ohne Übungszeit') : '')
+    : tile(plogMin(totalSec), `${rangeName} geübt`) + tile(`${active} von ${kids.length}`, kids.length === 1 ? 'Kind hat geübt' : 'Kindern haben geübt') + (active ? tile(plogMin(totalSec / active), 'im Schnitt pro Kind, das geübt hat') : '')}</div>`;
+  const timeCell = (st) => {
+    const s = kidTime(st), bar = `<span class="t-bar" aria-hidden="true"><i style="width:${Math.round((s / maxSec) * 100)}%"></i></span>`;
+    if (!last) return `<td class="cell time-cell ${s ? '' : 'empty'}"><b>${s ? plogMin(s) : '–'}</b>${s ? bar : ''}</td>`;
+    const l = lastOf(st);
+    if (!l) return '<td class="cell time-cell empty"><small>noch nie</small></td>';
+    const ago = plogAgoDays(l.day);
+    return `<td class="cell time-cell when-${ago <= 1 ? 'new' : ago <= 7 ? 'mid' : 'old'}"><b><span class="when-dot" aria-hidden="true"></span>${plogAgo(l.day)}</b><small>${plogMin(l.sec)}</small>${bar}</td>`;
+  };
   const matrix = `${summary}<div class="stat-scroll"><table class="stat-table">
-    <thead><tr><th scope="col">Kind</th><th scope="col" title="Übungszeit ${rangeName} (alle Portionen)">⏱ Zeit</th><th scope="col" title="Wiederholen nach der Vergessenskurve">🧠 Wiederholen</th>${sets.map((s) => `<th scope="col">${esc(s.name)}</th>`).join('')}</tr></thead>
+    <thead><tr><th scope="col">Kind</th><th scope="col" title="${last ? 'Letzter Übungstag und Übungszeit an diesem Tag (alle Portionen)' : `Übungszeit ${rangeName} (alle Portionen)`}">${last ? '🕒 Zuletzt geübt' : '⏱ Zeit'}</th><th scope="col" title="Wiederholen nach der Vergessenskurve">🧠 Wiederholen</th>${sets.map((s) => `<th scope="col">${esc(s.name)}</th>`).join('')}</tr></thead>
     <tbody>${kids.map((st) => `<tr class="${klass.kidDetail === st.id ? 'sel' : ''}">
       <th scope="row"><button class="link-btn kid-link" data-action="stats-kid" data-id="${st.id}">${kidWordImg(st.username, 'kid-mini')}${esc(kidName(st))}</button></th>
-      ${(() => { const s = kidTime(st); return `<td class="cell time-cell ${s ? '' : 'empty'}"><b>${s ? plogMin(s) : '–'}</b></td>`; })()}
+      ${timeCell(st)}
       ${(() => {
         const r = kidSrsStats(prog[st.id], sets);
         if (!r.inBox) return '<td class="cell empty">–</td>';
@@ -1301,21 +1331,23 @@ function classStatsHTML(c, kids) {
         const k = kidSetStats(prog[st.id]?.[set.id], set);
         if (kidHidesSet(c, st.id, set.id)) return '<td class="cell empty" title="Für dieses Kind ausgeschaltet"><small>ausgenommen</small></td>';
         const tm = timeOf(st, set), on = klass.cellDetail && klass.cellDetail.kid === st.id && klass.cellDetail.set === set.id;
-        const tLine = `<small class="t-line">⏱ ${tm.sec ? plogMin(tm.sec) : `${rangeName} nicht geübt`}</small>`;
+        const ls = last ? lastOfSet(st, set) : null;
+        const tLine = `<small class="t-line">⏱ ${last ? (ls ? `${plogAgo(ls.day)} · ${plogMin(ls.sec)}` : 'noch keine Übungszeit') : tm.sec ? plogMin(tm.sec) : `${rangeName} nicht geübt`}</small>`;
         const attrs = `data-action="stats-cell" data-kid="${st.id}" data-set="${esc(set.id)}" tabindex="0" role="button" aria-pressed="${on}" title="Antippen: Übungen im Detail"`;
         if (!k || !k.n) return tm.sec ? `<td class="cell click ${on ? 'on' : ''}" ${attrs}><b>–</b>${tLine}</td>` : '<td class="cell empty">–</td>';
         return `<td class="cell click ${accClass(k.acc)} ${on ? 'on' : ''}" ${attrs}>
           <b>${pctTxt(k.acc)}</b><small>${k.words}/${k.total} Wörter · ${k.steps}/4 Übungen${k.test != null ? ` · Test ${k.test} %` : ''}</small>${tLine}<small class="muted">${fmtDay(k.last)}</small></td>`;
       }).join('')}
     </tr>`).join('')}</tbody></table></div>
-    <p class="muted small">⏱ = aktive Übungszeit in der gewählten Zeitspanne (Übungen und Spiele; Pausen ohne Tippen zählen nicht). Tippe auf ein Feld für die einzelnen Übungen.
+    <p class="muted small">${last ? '🕒 Zuletzt geübt = der letzte Tag, an dem das Kind geübt hat, und die aktive Übungszeit an diesem Tag. Grün = heute oder gestern, gelb = in der letzten Woche, grau = länger her.' : '⏱ = aktive Übungszeit in der gewählten Zeitspanne.'} Gezählt werden Übungen und Spiele; Pausen ohne Tippen zählen nicht. Tippe auf ein Feld für die einzelnen Übungen.
       Prozent = Anteil richtiger Antworten in allen Übungen (fast richtig zählt halb). Tippe auf ein Kind für seine schwierigsten Wörter.
       🧠 Wiederholen: „fällig“ = Wörter, die das Kind heute wiederholen sollte; „sicher“ = im 5. Fach (sitzt seit über 2 Wochen). Rot = fällige Wörter und seit mehr als 4 Tagen nicht wiederholt.</p>`;
 
   let cellDetail = '';
   const cd = klass.cellDetail, cdKid = cd && kids.find((x) => x.id === cd.kid), cdSet = cd && sets.find((x) => x.id === cd.set);
   if (cdKid && cdSet) {
-    const p = prog[cdKid.id]?.[cdSet.id] || {}, sum = plogSum(p, days);
+    const p = prog[cdKid.id]?.[cdSet.id] || {}, cdLast = last ? lastOfSet(cdKid, cdSet) : null, sum = plogSum(p, daysFor(cdKid, cdSet));
+    const cdName = last ? (cdLast ? plogAgo(cdLast.day) : '') : rangeName;
     const keys = Object.keys(sum.by).sort((a, b) => (sum.by[b][0] - sum.by[a][0]) || (sum.by[b][1] - sum.by[a][1]));
     const STEP = [['cards', 'Lernkarten'], ['write', 'Schreiben'], ['speak', 'Aussprechen'], ['dictation', 'Hören & Schreiben'], ['test', 'Test']];
     const stepInfo = (k) => {
@@ -1325,7 +1357,7 @@ function classStatsHTML(c, kids) {
       return `${res}${v.date ? ` <span class="muted">· ${fmtDay(v.date)}</span>` : ''}`;
     };
     cellDetail = `<div class="panel cell-detail" id="cell-detail"><div class="stats-head"><h3>${kidWordImg(cdKid.username, 'kid-mini')} ${esc(kidName(cdKid))} · ${esc(cdSet.name)}</h3><button class="icon-btn subtle" data-action="stats-cell" data-kid="" aria-label="Schliessen">${icon('x')}</button></div>
-      <p class="small"><b>${plogMin(sum.sec)}</b> ${rangeName} geübt${sum.days > 1 ? ` an ${sum.days} Tagen` : ''}${sum.n ? ` · ${sum.n} Antworten, ${Math.round((sum.ok / sum.n) * 100)} % richtig` : ''}</p>
+      <p class="small"><b>${plogMin(sum.sec)}</b> ${cdName} geübt${sum.days > 1 ? ` an ${sum.days} Tagen` : ''}${sum.n ? ` · ${sum.n} Antworten, ${Math.round((sum.ok / sum.n) * 100)} % richtig` : ''}</p>
       ${keys.length ? `<table class="ex-table"><thead><tr><th scope="col">Übung</th><th scope="col">Zeit</th><th scope="col">Antworten</th><th scope="col">richtig</th></tr></thead><tbody>
         ${keys.map((k) => { const [sec, n, ok] = sum.by[k]; return `<tr><th scope="row">${esc(plogLabel(k))}</th><td>${sec ? plogMin(sec) : '–'}</td><td>${n || '–'}</td><td>${n ? `<span class="pill ${accClass(ok / n)}">${Math.round((ok / n) * 100)} %</span>` : '–'}</td></tr>`; }).join('')}
       </tbody></table>` : `<p class="muted small">${p.log ? 'In dieser Zeitspanne nichts geübt.' : 'Die Übungszeit wird erst seit dem 23. November gemessen – was das Kind vorher geübt hat, hat noch keine Minuten (Prozente und Lernweg zählen aber).'}</p>`}
@@ -1387,7 +1419,8 @@ const classActions = {
   'kid-delete-yes': (el) => kidDelete(el.dataset.id),
   'cards-pdf': () => downloadCardsPDF(),
   'stats-refresh': () => refreshStats(),
-  'stats-range': (el) => { klass.statRange = el.dataset.range; render(); },
+  'stats-mode': (el) => { klass.statMode = el.dataset.mode === 'range' ? 'range' : 'last'; render(); },
+  'stats-days': (el) => { klass.statMode = 'range'; klass.statDays = Math.max(1, Math.min(60, +el.dataset.n || 2)); render(); },
   'stats-cell': (el) => {
     const k = el.dataset.kid, s = el.dataset.set;
     klass.cellDetail = !k || (klass.cellDetail && klass.cellDetail.kid === k && klass.cellDetail.set === s) ? null : { kid: k, set: s };
@@ -1413,7 +1446,14 @@ const classActions = {
   'kid-refresh': async () => { closeModal(true); try { await kidRefresh(); toast('Auf dem neuesten Stand.'); } catch (e) { toast(kidErrorText(e), 'bad'); } },
 };
 
+document.addEventListener('input', (e) => { // Regler: Beschriftung läuft mit, gerechnet wird beim Loslassen
+  if (e.target.id !== 'stat-days') return;
+  const n = +e.target.value, nm = document.getElementById('stat-span-name'), dt = document.getElementById('stat-span-dates');
+  if (nm) nm.textContent = n === 1 ? 'Heute' : n === 2 ? 'Gestern und heute' : `Letzte ${n} Tage`;
+  if (dt) dt.textContent = plogSpanDates(n);
+});
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'stat-days') { klass.statDays = Math.max(1, Math.min(60, +e.target.value || 2)); render(); return; }
   if (e.target.id === 'stat-set') { klass.statSet = e.target.value; render(); }
 });
 document.addEventListener('visibilitychange', () => {

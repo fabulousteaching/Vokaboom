@@ -61,7 +61,43 @@ function plogLabel(key) {
 /** Tage (YYYY-MM-DD) einer Zeitspanne, heute eingeschlossen */
 function plogDays(range) {
   const n = (PLOG_RANGES.find((r) => r[0] === range) || PLOG_RANGES[0])[2];
-  return new Set(Array.from({ length: n }, (_, i) => plogDay(Date.now() - i * 864e5)));
+  return plogDaysN(n);
+}
+/** die letzten n Tage (1 = nur heute, 2 = gestern und heute …) */
+function plogDaysN(n) {
+  return new Set(Array.from({ length: Math.max(1, Math.min(PLOG_KEEP_DAYS, n | 0)) }, (_, i) => plogDay(Date.now() - i * 864e5)));
+}
+/** Wann wurde zuletzt geübt – und wie lange an diesem Tag? Über mehrere Übungsstände (Portionen) eines Kindes: { day, sec } oder null */
+function plogLast(list) {
+  const per = {};
+  for (const p of list) {
+    const log = p && p.log && typeof p.log === 'object' ? p.log : {};
+    for (const [d, day] of Object.entries(log)) {
+      if (!day || typeof day !== 'object') continue;
+      let sec = 0, any = false;
+      for (const b of Object.values(day)) { if (!Array.isArray(b)) continue; sec += +b[0] || 0; if (b[0] || b[1]) any = true; }
+      if (any) per[d] = (per[d] || 0) + sec;
+    }
+  }
+  const day = Object.keys(per).sort().pop();
+  return day ? { day, sec: per[day] } : null;
+}
+/** „heute“, „gestern“, „vor 3 Tagen“, „am 12. Nov.“ */
+function plogAgo(day) {
+  const [y, m, d] = String(day).split('-').map(Number);
+  const n = Math.round((new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) - new Date(y, m - 1, d)) / 864e5);
+  if (n <= 0) return 'heute';
+  if (n === 1) return 'gestern';
+  if (n < 7) return `vor ${n} Tagen`;
+  return `am ${d}. ${['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sept.', 'Okt.', 'Nov.', 'Dez.'][m - 1]}`;
+}
+const plogAgoDays = (day) => { const [y, m, d] = String(day).split('-').map(Number); return Math.round((new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) - new Date(y, m - 1, d)) / 864e5); };
+/** Name einer Zeitspanne: 1 → „heute“, 2 → „seit gestern“, 7 → „in den letzten 7 Tagen“ */
+const plogSpanName = (n) => (n <= 1 ? 'heute' : n === 2 ? 'seit gestern' : `in den letzten ${n} Tagen`);
+/** „30. Nov. – 1. Dez.“ */
+function plogSpanDates(n) {
+  const f = (t) => { const d = new Date(t); return `${d.getDate()}. ${['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sept.', 'Okt.', 'Nov.', 'Dez.'][d.getMonth()]}`; };
+  return n <= 1 ? f(Date.now()) : `${f(Date.now() - (n - 1) * 864e5)} – ${f(Date.now())}`;
 }
 /** Summe für einen Übungsstand (eine Portion eines Kindes) in einer Zeitspanne: { sec, n, ok, by: { key: [sec, n, ok] }, days } */
 function plogSum(p, days) {

@@ -1723,3 +1723,28 @@ html.playing .game-mode :is(.rn, .balloon-sky) { min-height: 0; max-height: none
 .br-life.lost { opacity: .28; filter: grayscale(1); transform: scale(.8); }
 .br-lives.hit { animation: br-lives-hit .45s; }
 @keyframes br-lives-hit { 30% { transform: scale(1.25) rotate(-6deg); } 60% { transform: scale(.95) rotate(4deg); } }
+
+/* Übersicht: Ansicht wählen (Zuletzt geübt / Zeitspanne mit Regler) */
+.stat-ctl { display: grid; gap: .6rem; margin: .2rem 0 .9rem; padding: .8rem .9rem; border-radius: 16px; background: color-mix(in srgb, var(--brand, #4F46E5) 6%, var(--paper, #fff)); border: 1px solid color-mix(in srgb, var(--brand, #4F46E5) 14%, transparent); }
+.stat-mode { justify-self: start; }
+.stat-ctl-note { margin: 0; }
+.stat-span { display: grid; gap: .45rem; }
+.stat-span-top { display: flex; align-items: baseline; justify-content: space-between; gap: .8rem; flex-wrap: wrap; }
+.stat-span-top strong { font-size: 1.1rem; }
+.stat-span input[type="range"] { width: 100%; }
+.stat-quick { display: flex; flex-wrap: wrap; gap: .4rem; }
+.chip-btn { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); background: var(--paper, #fff); color: inherit; border-radius: 999px; padding: .3rem .75rem; font: inherit; font-size: .88rem; cursor: pointer; }
+.chip-btn:hover { border-color: var(--brand, #4F46E5); }
+.chip-btn.on { background: var(--brand, #4F46E5); border-color: var(--brand, #4F46E5); color: #fff; font-weight: 600; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; margin: 0 0 .9rem; }
+.stat-tile { display: grid; gap: .1rem; padding: .7rem .9rem; border-radius: 14px; background: var(--paper, #fff); border: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.stat-tile b { font-size: 1.35rem; line-height: 1.15; }
+.stat-tile span { font-size: .85rem; opacity: .75; }
+.stat-table .time-cell { min-width: 7.5rem; }
+.stat-table .time-cell small { display: block; }
+.t-bar { display: block; height: 5px; margin-top: .35rem; border-radius: 99px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
+.t-bar i { display: block; height: 100%; border-radius: 99px; background: var(--brand, #4F46E5); }
+.when-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .35rem; background: #9aa0b4; vertical-align: .05em; }
+.when-new .when-dot { background: #16a34a; }
+.when-mid .when-dot { background: #f59e0b; }
+.when-old b { opacity: .7; }
