@@ -450,6 +450,7 @@ document.addEventListener('keydown', (e) => {
 async function importFromHash() {
   if (await kidLoginFromHash()) return true;
   if (liveFromHash()) return true;
+  if (typeof inviteFromHash === 'function' && inviteFromHash()) return true;
   const m = location.hash.match(/^#v=([A-Za-z0-9_-]+)$/);
   if (!m) return false;
   if (typeof kidGate === 'function' && kidGate()) return false; // Schüler-Gerät, abgemeldet: keine Portionen per Link

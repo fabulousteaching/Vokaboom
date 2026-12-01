@@ -1748,3 +1748,15 @@ html.playing .game-mode :is(.rn, .balloon-sky) { min-height: 0; max-height: none
 .when-new .when-dot { background: #16a34a; }
 .when-mid .when-dot { background: #f59e0b; }
 .when-old b { opacity: .7; }
+
+/* Klasse teilen: Lehrpersonen der Klasse */
+.team-panel { margin-top: 1rem; }
+.team-list { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .45rem; }
+.team-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; padding: .55rem .75rem; border-radius: 12px; background: var(--paper-2); }
+.team-row.pending { border: 1px dashed color-mix(in srgb, currentColor 25%, transparent); background: transparent; }
+.team-who { display: inline-flex; align-items: center; gap: .5rem; flex-wrap: wrap; min-width: 0; }
+.team-who > span:first-of-type { font-weight: 600; overflow-wrap: anywhere; }
+.shared-pill { font-size: .75rem; }
+.invite-link { width: 100%; font-size: .85rem; margin: .4rem 0; }
+.team-modal .modal-body { display: grid; gap: .7rem; }
+.team-modal .row.end { justify-content: flex-end; }

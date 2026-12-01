@@ -742,7 +742,8 @@ function saveNow() {
   }
 }
 const saveDB = debounce(saveNow, 250);
-const getSet = (id) => db.sets.find((s) => s.id === id);
+// eigene Portionen; in geteilten Klassen auch die freigegebenen Portionen der anderen Lehrpersonen (nur zum Ansehen)
+const getSet = (id) => db.sets.find((s) => s.id === id) || (typeof klass === 'object' && klass.foreign ? klass.foreign[id] : undefined);
 
 function newSet({ name, lang, rows, picStyle = 'picto' }) {
   const set = {

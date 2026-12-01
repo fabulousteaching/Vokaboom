@@ -86,10 +86,11 @@ function setCloudUser(user) {
   cloud.user = user.email || '';
   saveCloudState();
   setTimeout(toolSeen, 0);
+  setTimeout(() => { if (typeof inviteTry === 'function') inviteTry(); }, 0); // offene Einladung in eine Klasse annehmen
 }
 function forgetCloudUser() {
   cloud.uid = ''; cloud.user = ''; cloud.status = 'off'; cloud.error = '';
-  if (typeof klass === 'object') Object.assign(klass, { list: [], students: {}, progress: {}, loaded: false, error: '' });
+  if (typeof klass === 'object') Object.assign(klass, { list: [], students: {}, progress: {}, loaded: false, error: '', foreign: {}, team: {} });
   if (['classes', 'class'].includes(ui.view)) { ui.view = 'home'; setTimeout(render, 0); }
   cloud.sent = {}; cloud.synced = {}; cloud.deleted = [];
   saveCloudState();
@@ -259,7 +260,7 @@ async function cloudSync() {
       cloud.deleted = [];
     }
     // 2) Holen
-    const { data, error } = await c.from(CLOUD_TABLE).select('set_id,data');
+    const { data, error } = await c.from(CLOUD_TABLE).select('set_id,data').eq('user_id', cloud.uid); // nur eigene Portionen abgleichen
     if (error) throw error;
     const remote = new Map((data || []).map((r) => [r.set_id, r]));
     let changed = false;
