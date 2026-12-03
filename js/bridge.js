@@ -156,7 +156,7 @@ function bridgeAsk() {
   if (s.mode === 'type') {
     panel.innerHTML = `<p class="br-q"><small>Brett ${s.placed + 1} von ${s.n} · Schreib auf ${L}</small><strong lang="de">${esc(w.german || '?')}</strong></p>
       <form class="br-form" id="br-form" autocomplete="off"><input id="br-in" type="text" lang="${s.lang}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${L} …"><button class="btn primary" type="submit">${icon('check')}</button></form>`;
-    $('#br-form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#br-in').value; if (!v.trim()) return; const r = checkAnswer(v, w, s.lang); bridgeAnswer(r.status !== 'wrong', r.status === 'almost' ? `Fast: ${gameForm(w)}` : ''); });
+    $('#br-form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#br-in').value; if (!v.trim()) return; const r = typeof wrCheckForeign === 'function' ? wrCheckForeign(v, w, s.lang) : checkAnswer(v, w, s.lang); bridgeAnswer(r.status !== 'wrong', r.status === 'almost' ? `Fast: ${gameForm(w)}` : ''); });
     setTimeout(() => $('#br-in')?.focus({ preventScroll: true }), 60);
   } else {
     const key = (x) => gameForm(x).toLowerCase();

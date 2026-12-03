@@ -154,7 +154,7 @@ function reviewCheck() {
   const input = $('#rv-answer');
   if (!cur || !input) return;
   if (!input.value.trim()) { input.focus(); input.classList.add('nudge'); setTimeout(() => input.classList.remove('nudge'), 400); return; }
-  const r = checkAnswer(input.value, cur.w, langOf(cur.set));
+  const r = typeof wrCheckForeign === 'function' ? wrCheckForeign(input.value, cur.w, langOf(cur.set)) : checkAnswer(input.value, cur.w, langOf(cur.set));
   rvResult(cur, r.status, r.note);
   input.readOnly = true;
   input.classList.add(r.status);

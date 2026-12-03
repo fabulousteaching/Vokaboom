@@ -1158,7 +1158,7 @@ function checkTyped() {
   const w = set.words.find((x) => x.id === q.wid);
   const input = $('#t-answer');
   if (!input.value.trim()) { input.focus(); input.classList.add('nudge'); setTimeout(() => input.classList.remove('nudge'), 400); return; }
-  const r = checkAnswer(input.value, w);
+  const r = typeof wrCheckForeign === 'function' ? wrCheckForeign(input.value, w) : checkAnswer(input.value, w);
   q.answer = input.value.trim();
   q.result = r.status;
   test.points += r.status === 'correct' ? 1 : r.status === 'almost' ? 0.5 : 0;

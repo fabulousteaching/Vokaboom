@@ -130,14 +130,58 @@ function wrCaseHint(r, input, target) {
   const tooSmall = mine.some((m, i) => /^[a-zß-ÿ]/.test(m) && want[i] && /^[A-ZÀ-Þ]/.test(want[i]) && WR_ALWAYS_CAP.has(want[i].toLowerCase()));
   return tooBig || tooSmall ? r : { status: 'correct' };
 }
-/** In der Fremdsprache schreiben: wie bisher; zusätzlich reicht bei mit Komma getrennten Wörtern („grandma, grandmother“) eines davon */
-function wrCheckForeign(input, w) {
-  const r = wrCaseHint(wrCaseOk(checkAnswer(input, w)), input, w.foreign);
-  if (r.status === 'correct') return r;
-  const parts = wrParts(w.foreign);
-  if (parts.length < 2 || /[.!?]/.test(w.foreign) || !/[,;]/.test(w.foreign)) return r;
-  let best = r;
-  for (const p of parts) best = wrBetter(best, wrCaseHint(wrCaseOk(checkAnswer(input, { ...w, foreign: p })), input, p));
+/* ---------- Faire Prüfung in der Fremdsprache ----------
+   Was richtiges Englisch ist, zählt als richtig – auch wenn es in der Portion etwas anders steht:
+   • eine von mehreren Lösungen („colour / color“, „grandma, grandmother“, „child – children“, „big ≠ small“)
+   • Lang- statt Kurzform („I am“ für „I'm“, „do not“ für „don't“) und umgekehrt
+   • amerikanische statt britische Schreibweise („favorite“/„favourite“, „color“/„colour“)
+   • Bindestrich oder Abstand („ice-cream“/„ice cream“), Punkte in Abkürzungen („PE“/„P.E.“)
+   • ohne „sb.“/„sth.“ und ohne Klammer-Zusätze; fehlendes Satzzeichen am Schluss (mit Hinweis)
+   Echte Schreibfehler („oclock“, „icecream“, „tshirt“) bleiben „fast richtig“. */
+const WR_CONTR = [[/\bcan['’]t\b/gi, 'cannot'], [/\bwon['’]t\b/gi, 'will not'], [/\bshan['’]t\b/gi, 'shall not'], [/\blet['’]s\b/gi, 'let us'], [/n['’]t\b/gi, ' not'],
+  [/\bI['’]m\b/g, 'I am'], [/['’]re\b/gi, ' are'], [/['’]ll\b/gi, ' will'], [/['’]ve\b/gi, ' have'],
+  [/\b(he|she|it|that|there|here|what|who|where|how|when)['’]s\b/gi, '$1 is'], [/\b(I|you|he|she|it|we|they)['’]d\b/gi, '$1 would']];
+const WR_BE_AE = { color: 'colour', colors: 'colours', colorful: 'colourful', favorite: 'favourite', favorites: 'favourites', neighbor: 'neighbour', neighbors: 'neighbours', neighborhood: 'neighbourhood',
+  flavor: 'flavour', honor: 'honour', humor: 'humour', harbor: 'harbour', behavior: 'behaviour', rumor: 'rumour', labor: 'labour', center: 'centre', centers: 'centres', theater: 'theatre', meter: 'metre', meters: 'metres',
+  liter: 'litre', liters: 'litres', kilometer: 'kilometre', kilometers: 'kilometres', centimeter: 'centimetre', gray: 'grey', mom: 'mum', mommy: 'mummy', pajamas: 'pyjamas', program: 'programme', traveling: 'travelling',
+  traveled: 'travelled', traveler: 'traveller', jewelry: 'jewellery', organize: 'organise', realize: 'realise', recognize: 'recognise', apologize: 'apologise', practice: 'practise', math: 'maths', tire: 'tyre',
+  airplane: 'aeroplane', cozy: 'cosy', catalog: 'catalogue', dialog: 'dialogue', check: 'cheque', plow: 'plough', donut: 'doughnut', yogurt: 'yoghurt', defense: 'defence', license: 'licence', mustache: 'moustache' };
+function wrNorm(text) {
+  let t = String(text || '').replace(/[’‘`´]/g, "'");
+  t = t.replace(/\([^)]*\)/g, ' ');                                              // Klammer-Zusätze
+  t = t.replace(/\b(sb|sth|so|smb|smth|s\.o|s\.th|etw|jdn|jdm)\b\.?/gi, ' ').replace(/\b(somebody|someone|something)\b/gi, ' '); // Platzhalter
+  t = t.replace(/\b([A-Za-z])\.(?=[A-Za-z]\b|\s|$)/g, '$1');                      // P.E. → PE, a.m. → am
+  for (const [re, to] of WR_CONTR) t = t.replace(re, to);
+  t = t.replace(/\bcan not\b/gi, 'cannot');
+  t = t.replace(/[A-Za-z]+/g, (w) => { const k = WR_BE_AE[w.toLowerCase()]; return k ? (/^[A-Z]/.test(w) ? k[0].toUpperCase() + k.slice(1) : k) : w; });
+  t = t.replace(/(\w)-(\w)/g, '$1 $2');                                           // Bindestrich wie Abstand
+  return t.replace(/\s+/g, ' ').trim();
+}
+/** mehrere Lösungen: an / ; , und an „ – “, „ - “, ≠, ↔, =, → trennen (nicht in Sätzen mit Satzzeichen am Schluss) */
+function wrAlts(text) {
+  const t = String(text || '');
+  const sentence = /[.!?]\s*$/.test(t.replace(/\([^)]*\)/g, '').replace(/\b[A-Za-z]{1,3}\.\s*$/, ''));
+  const parts = sentence ? [t] : wrParts(t).flatMap((p) => p.split(/\s+[–—-]\s+|\s*[≠↔=→]\s*/)).map((p) => p.trim()).filter(Boolean);
+  return [...new Set([t, ...parts])];
+}
+function wrCheckForeign(input, w, lang) {
+  const chk = (inp, target) => wrCaseHint(wrCaseOk(lang ? checkAnswer(inp, { ...w, foreign: target }, lang) : checkAnswer(inp, { ...w, foreign: target })), inp, target);
+  let best = chk(input, w.foreign);
+  if (best.status === 'correct') return best;
+  best = { status: 'wrong' }; // unten neu bewerten (ohne „Schreib beide“)
+  const mine = wrNorm(input), endP = (x) => (String(x).trim().match(/[?!]$/) || [''])[0];
+  for (const alt of wrAlts(w.foreign)) {
+    const want = wrNorm(alt);
+    if (!want) continue;
+    for (const [a, b] of [[input, alt], [mine, want]]) {
+      let r = chk(a, b);
+      // nur das Satzzeichen am Schluss fehlt: richtig, mit Hinweis
+      if (r.status !== 'correct' && endP(b) && !endP(a)) { const r2 = chk(`${a}${endP(b)}`, b); if (r2.status === 'correct') r = { status: 'correct', hint: endP(b) === '?' ? 'Denk noch an das Fragezeichen.' : 'Denk noch an das Ausrufezeichen.' }; }
+      if (r.note) r = { ...r, note: r.note.replace(/Es gibt (zwei|mehrere) Lösungen:[^.]*\. Schreib (beide|alle)\.\s*/, '').trim() || 'Fast richtig!' }; // eine Lösung reicht hier
+      best = wrBetter(best, r);
+      if (best.status === 'correct') return best;
+    }
+  }
   return best;
 }
 
