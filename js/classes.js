@@ -186,6 +186,7 @@ async function kidPushNow() {
 const kidPushSoon = debounce(kidPushNow, 1500);
 
 async function kidLogout() {
+  if (typeof previewGet === 'function' && previewGet()) { kidPreviewEnd(); return; }
   try { await kidPushNow(); } catch { /* */ }
   try { const c = await cloudClient(); await c.rpc('vokaboom_student_logout', { p_token: kid.token }); } catch { /* */ }
   if (SSO.kid.get()?.u === kid.username) SSO.kid.clear(); // gemeinsames Anmelden: auch in Einmaleins abmelden
@@ -194,6 +195,7 @@ async function kidLogout() {
 }
 /** Kind abmelden: dessen Daten vom Gerät entfernen, eigene Portionen wieder laden */
 function kidForget(rerender = true) {
+  if (rerender && typeof previewGet === 'function' && previewGet()) setTimeout(kidPreviewEnd, 0); // Kinder-Ansicht der Lehrperson: zurück in ihr Konto
   try { localStorage.removeItem(KID_KEY); localStorage.removeItem(KID_DB_KEY); } catch { /* */ }
   Object.assign(kid, { token: '', first: '', initial: '', username: '', cls: '', sent: {}, status: 'ok', sso: false, e1: false });
   if (typeof AV === 'object') { AV.state = null; AV.draft = null; }
@@ -659,6 +661,81 @@ function teamCopy(text) {
   const fallback = () => { const el = document.querySelector('.invite-link'); if (el) { el.select(); try { document.execCommand('copy'); done(); } catch { /* von Hand kopieren */ } } };
   try { navigator.clipboard.writeText(text).then(done, fallback); } catch { fallback(); }
 }
+/* =========================================================
+   Kinder-Ansicht für die Lehrperson
+   Die Lehrperson sieht Vokaboom genau so wie eines ihrer Kinder – ohne sich ab- und wieder anzumelden.
+   Dazu wird ihre Anmeldung auf diesem Gerät kurz zur Seite gelegt und das Kind angemeldet (mit dem Passwort,
+   das die Lehrperson ohnehin sieht). „Zurück zur Lehrperson“ stellt alles wieder her. Nur für eigene Klassen.
+   ========================================================= */
+const PREVIEW_KEY = 'vokaboom.preview';
+function previewGet() { try { return JSON.parse(localStorage.getItem(PREVIEW_KEY) || 'null'); } catch { return null; } }
+function openKidPreview(sid) {
+  const st = Object.values(klass.students).flat().find((x) => x.id === sid);
+  if (!st) return;
+  openModal(`<header class="modal-head"><h2>👀 Kinder-Ansicht</h2><button type="button" class="icon-btn" data-action="close-modal" aria-label="Schließen">${icon('x')}</button></header>
+    <div class="modal-body">
+      <p>Du siehst Vokaboom gleich so wie <strong>${esc(kidName(st))}</strong>: Portionen, Übungen, Spiele, Avatar und Münzen.</p>
+      <p class="small muted"><strong>Achtung:</strong> Was du in dieser Ansicht übst, spielst oder kaufst, zählt für dieses Kind (Übungsstand, Zeit, Münzen). Am besten legst du dafür ein eigenes Test-Kind an, z. B. „Test K.“.</p>
+      <p class="small muted">Unten erscheint ein Balken „Zurück zur Lehrperson“ – damit bist du sofort wieder in deinem Konto.</p>
+      <p class="form-error" id="preview-error" role="alert"></p>
+      <div class="row end"><button type="button" class="btn ghost" data-action="close-modal">Abbrechen</button><button type="button" class="btn primary" data-action="kid-preview-go" data-id="${st.id}">Als ${esc(st.first_name || 'Kind')} ansehen</button></div>
+    </div>`, { label: 'Kinder-Ansicht', cls: 'team-modal' });
+}
+async function kidPreviewGo(sid) {
+  const st = Object.values(klass.students).flat().find((x) => x.id === sid), err = $('#preview-error');
+  if (!st || !cloud.uid) return;
+  try {
+    const store = SSO.authStorage(AUTH_KEY), auth = store.getItem(AUTH_KEY);
+    if (!auth) throw new Error('no_session');
+    const had = typeof kidDeviceMarked === 'function' && kidDeviceMarked();
+    saveNow();
+    // Kind anmelden (Bilder-Passwort oder Wort-Passwort – beides sieht die Lehrperson in der Klasse)
+    const c = await cloudClient();
+    let tok = null;
+    for (const secret of [st.pics, st.pw].filter(Boolean)) {
+      const { data, error } = await c.rpc('vokaboom_student_login', { p_username: st.username, p_pics: String(secret) });
+      if (error) throw error;
+      if (data?.token) { tok = data.token; break; }
+    }
+    if (!tok) throw new Error('login_failed');
+    localStorage.setItem(PREVIEW_KEY, JSON.stringify({ auth, cls: st.class_id, had, name: kidName(st), at: Date.now() }));
+    store.removeItem(AUTH_KEY);                                  // Lehrperson auf diesem Gerät zur Seite legen (nicht abmelden)
+    localStorage.removeItem(KID_DB_KEY);
+    localStorage.setItem(KID_KEY, JSON.stringify({ token: tok, first: st.first_name || '', initial: st.last_initial || '', username: st.username, cls: '', sent: {}, sso: false, e1: false }));
+    location.reload();
+  } catch (e) {
+    if (err) err.textContent = /login_failed/.test(e?.message || '') ? 'Das Kind konnte nicht angemeldet werden. Gib ihm ein neues Passwort (🔀) und versuch es nochmals.' : (typeof kidErrorText === 'function' ? kidErrorText(e) : 'Das hat nicht geklappt.');
+  }
+}
+/** Zurück zur Lehrperson: Kind abmelden, Anmeldung der Lehrperson wiederherstellen */
+async function kidPreviewEnd() {
+  const p = previewGet();
+  if (!p) return;
+  try { if (isKid()) { await kidPushNow().catch(() => {}); const c = await cloudClient(); await c.rpc('vokaboom_student_logout', { p_token: kid.token }); } } catch { /* */ }
+  try { if (typeof SSO === 'object' && SSO.kid.get()?.u === kid.username) SSO.kid.clear(); } catch { /* */ }
+  try {
+    localStorage.removeItem(KID_KEY); localStorage.removeItem(KID_DB_KEY);
+    if (!p.had) localStorage.removeItem(KID_DEVICE_KEY);
+    if (p.auth) SSO.authStorage(AUTH_KEY).setItem(AUTH_KEY, p.auth);
+    localStorage.removeItem(PREVIEW_KEY);
+  } catch { /* */ }
+  location.reload();
+}
+/** Balken oben, solange die Kinder-Ansicht läuft; ohne angemeldetes Kind gleich zurück zur Lehrperson */
+function kidPreviewInit() {
+  const p = previewGet();
+  if (!p) return;
+  if (!isKid() || Date.now() - (p.at || 0) > 12 * 3600e3) { kidPreviewEnd(); return; }
+  if (document.getElementById('preview-bar')) return;
+  const el = document.createElement('div');
+  el.id = 'preview-bar'; el.className = 'preview-bar';
+  el.innerHTML = `<span>👀 <strong>Kinder-Ansicht</strong> als ${esc(p.name || 'Kind')}</span><button type="button" class="btn small" data-action="kid-preview-end">Zurück zur Lehrperson</button>`;
+  document.body.appendChild(el);
+  document.body.classList.add('has-preview-bar');
+  el.querySelector('button').addEventListener('click', () => kidPreviewEnd());
+}
+if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', kidPreviewInit); else setTimeout(kidPreviewInit, 0); }
+
 /* ---------- Einladung annehmen: …#invite=<Schlüssel> ---------- */
 function inviteFromHash() {
   const m = location.hash.match(/^#invite=([0-9a-f-]{36})$/i);
@@ -832,6 +909,7 @@ function classKidsHTML(c, kids) {
         : kidSecretOf(s) === 'class' ? '<span class="kid-pw-text muted" title="Klassenpasswort">Klassenpasswort</span>'
           : `<span class="kid-pw" aria-label="Bilder-Passwort">${picsList(s.pics).map((i) => `<span>${kidPwImg(i)}</span>`).join('')}</span>`}
       <span class="kid-actions">
+        <button class="icon-btn subtle" data-action="kid-preview" data-id="${s.id}" title="Vokaboom so sehen wie dieses Kind" aria-label="Kinder-Ansicht als ${esc(kidName(s))}">👀</button>
         <button class="icon-btn subtle" data-action="kid-newpics" data-id="${s.id}" title="Neues Passwort (neue Bilder)" aria-label="Neues Passwort für ${esc(kidName(s))}">${icon('shuffle')}</button>
         <button class="icon-btn subtle" data-action="kid-delete" data-id="${s.id}" title="Löschen" aria-label="${esc(kidName(s))} löschen">${icon('trash')}</button>
       </span>
@@ -1590,6 +1668,8 @@ const classActions = {
   classes: () => openClasses(),
   'class-open': (el) => openClass(el.dataset.id),
   'class-tab': (el) => { klass.tab = el.dataset.tab; klass.confirm = ''; render(); if (klass.tab === 'stats') refreshStats(); },
+  'kid-preview': (el) => openKidPreview(el.dataset.id),
+  'kid-preview-go': (el) => kidPreviewGo(el.dataset.id),
   'team-invite': (el) => openTeamInvite(el.dataset.cls),
   'team-invite-show': (el) => openTeamInviteLink(el.dataset.cls, el.dataset.email, el.dataset.token),
   'team-invite-del': (el) => teamInviteDelete(el.dataset.cls, el.dataset.token),
