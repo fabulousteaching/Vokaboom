@@ -431,6 +431,7 @@ function kidHomeHTML() {
         <span class="row kid-hello-btns"><button class="btn secondary live-join-btn" data-action="live-join">🎯 Live-Spiel beitreten</button>
         ${kid.e1 && CLOUD_CFG.einmaleinsUrl ? '<button class="btn secondary other-tool" data-action="go-einmaleins"><span class="ot-tag">1×1</span> Rechnen üben</button>' : ''}</span></div>
     </div>
+    ${typeof avatarLockNoteHTML === 'function' ? avatarLockNoteHTML() : ''}
     ${typeof reviewCardHTML === 'function' ? reviewCardHTML() : ''}
     ${typeof w3HomeCardsHTML === 'function' && avatarOn() && w3WebGL() ? (setTimeout(w3HomeSnaps), w3HomeCardsHTML()) : typeof avatarSVG === 'function' && avatarOn() ? `<button class="av-home-card" data-action="avatar-open">
       <span class="av-home-fig">${AV.state ? avatarSVG(AV.state.avatar, { idle: true, label: 'Mein Avatar' }) : ''}</span>

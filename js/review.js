@@ -89,6 +89,7 @@ const RV = { items: [], idx: 0, mode: 'type', checked: false, results: [], opts:
 function startReview() {
   const { due } = srsItems();
   if (!due.length) { toast('Heute ist nichts mehr fällig. 🎉'); go('home'); return; }
+  if (typeof avatarRunStart === 'function') avatarRunStart(); // Münzen-Zeile am Schluss zählt ab hier
   // fälligste zuerst, dann gemischt
   RV.items = shuffle(due.slice(0, SRS_ROUND));
   Object.assign(RV, { idx: 0, checked: false, results: [], mode: kidReviewMode() });
@@ -202,6 +203,7 @@ function renderReviewDone() {
       <p class="rv-big" aria-hidden="true">${ok === total ? '🌟' : ok / Math.max(1, total) >= 0.6 ? '💪' : '🌱'}</p>
       <h1>${ok === total ? 'Super, alles gewusst!' : 'Gut wiederholt!'}</h1>
       <p class="lead">${ok} von ${total} ${total === 1 ? 'Wort' : 'Wörtern'} richtig.</p>
+      ${typeof avatarRunHTML === 'function' ? avatarRunHTML() : ''}
       ${wrong.length ? `<div class="rv-wrong"><p class="small muted">Diese Wörter kommen morgen nochmals:</p><ul>${wrong.map(({ it }) => {
         const set = db.sets.find((s) => s.id === it.setId); const w = set?.words.find((x) => x.id === it.wid);
         return w ? `<li><strong lang="${langOf(set)}">${esc(w.foreign)}</strong> <span class="muted">${esc(w.german)}</span></li>` : '';

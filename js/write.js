@@ -11,6 +11,7 @@ const wr = { ids: [], queue: [], total: 0, firstTry: new Map(), checked: false, 
 function wrDir() { try { return localStorage.getItem(WR_DIR_KEY) === 'fx' ? 'fx' : 'de'; } catch { return 'de'; } }
 
 function startWrite(set, ids) {
+  if (typeof avatarRunStart === 'function') avatarRunStart(); // Münzen-Zeile am Schluss zählt ab hier
   wr.dir = wrDir();
   wr.ids = ids || set.words.filter((w) => w.foreign && w.german).map((w) => w.id);
   wr.queue = shuffle(wr.ids);
@@ -50,6 +51,7 @@ function renderWrite() {
         ${stars(pct >= 0.9 ? 3 : pct >= 0.6 ? 2 : 1)}
         <h2>${ok === wr.total ? 'Super, alles gleich richtig geschrieben!' : 'Gut geschrieben!'}</h2>
         <p class="result-line">${ok} von ${wr.total} Wörtern gleich beim ersten Mal richtig.</p>
+        ${typeof avatarRunHTML === 'function' ? avatarRunHTML() : ''}
         ${hard.length ? `<ul class="word-chips">${wordsById(set, hard).map((w) => `<li><span lang="${set.lang}">${esc(w.foreign)}</span> <span class="muted" lang="de">${esc(w.german)}</span></li>`).join('')}</ul>` : ''}
         <div class="row center">
           ${hard.length ? `<button class="btn primary" data-action="wr-again" data-which="hard">${icon('pencil2')} Diese ${hard.length} nochmal</button>` : ''}

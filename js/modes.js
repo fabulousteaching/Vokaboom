@@ -52,6 +52,7 @@ function saveProgress(set, key, value) {
 const cards = { ids: [], queue: [], flipped: false, front: 'german', layout: 'stack', firstTry: new Map(), total: 0, known: 0, finished: false };
 
 function startCards(set, opts = {}) {
+  if (typeof avatarRunStart === 'function') avatarRunStart(); // Münzen-Zeile am Schluss zählt ab hier
   const anyPic = set.words.some((w) => hasPicture(w, set.lang));
   cards.front = db.settings.cardFront2 || 'german'; // Standard: Deutsch vorne, Fremdsprache hinten
   if (!anyPic && (cards.front === 'pic' || cards.front === 'picword')) cards.front = 'german';
@@ -139,6 +140,7 @@ function renderCards() {
         ${stars(pct >= 0.9 ? 3 : pct >= 0.6 ? 2 : 1)}
         <h2>Alle Karten geschafft!</h2>
         <p class="result-line">${cards.known} von ${cards.total} Karten wusstest du gleich beim ersten Mal.</p>
+        ${coinMult('cards') > 0 && typeof avatarRunHTML === 'function' ? avatarRunHTML() : ''}
         <div class="row center">
           ${hard.length ? `<button class="btn primary" data-action="cards-again" data-which="hard">${icon('flip')} Die ${hard.length} schwierigen nochmal</button>` : ''}
           <button class="btn ${hard.length ? 'secondary' : 'primary'}" data-action="cards-again" data-which="all">${icon('shuffle')} Alle nochmal</button>
@@ -567,6 +569,7 @@ function renderMatchChoice(set) {
 const speakM = { ids: [], idx: 0, show: 'word', state: 'idle', heard: '', revealed: false, attempts: 0, results: new Map(), fallback: false, reason: '', timer: null, finished: false };
 
 function startSpeak(set, ids) {
+  if (typeof avatarRunStart === 'function') avatarRunStart(); // Münzen-Zeile am Schluss zählt ab hier
   if (canListen()) loadCmu().catch(() => {}); // Aussprache-Wörterbuch im Hintergrund laden
   speakM.ids = shuffle(ids || set.words.filter((w) => w.foreign).map((w) => w.id));
   speakM.idx = 0;
@@ -611,6 +614,7 @@ function renderSpeak() {
         ${stars(ok / total >= 0.9 ? 3 : ok / total >= 0.6 ? 2 : 1)}
         <h2>${ok === total ? 'Wow, alles beim ersten Versuch!' : 'Gut gesprochen!'}</h2>
         <p class="result-line">${ok} von ${total} Wörtern gleich beim ersten Versuch richtig.</p>
+        ${typeof avatarRunHTML === 'function' ? avatarRunHTML() : ''}
         ${hard.length ? `<ul class="word-chips">${wordsById(set, hard).map((w) => `<li><span lang="${set.lang}">${esc(w.foreign)}</span>${sayBtn(w.foreign, set.lang)}</li>`).join('')}</ul>` : ''}
         <div class="row center">
           ${hard.length ? `<button class="btn primary" data-action="speak-again" data-which="hard">${icon('mic')} Diese ${hard.length} nochmal</button>` : ''}
@@ -820,8 +824,11 @@ async function doListen() {
 function markSpeakOk(w) {
   speakM.state = 'ok';
   if (!speakM.results.has(w.id)) {
-    speakM.results.set(w.id, speakM.attempts === 1 && !speakM.revealed ? 'ok' : 'retry');
-    trackWord(currentSet(), w.id, 'speak', speakM.attempts === 1 && !speakM.revealed ? 'correct' : 'wrong');
+    const first = speakM.attempts === 1 && !speakM.revealed;
+    speakM.results.set(w.id, first ? 'ok' : 'retry');
+    trackWord(currentSet(), w.id, 'speak', first ? 'correct' : 'wrong');
+    // erst beim 2. oder 3. Versuch geschafft: halber Punkt für die Münzen (zählt aber nicht als gewusst)
+    if (!first && typeof avatarEarnPoints === 'function') avatarEarnPoints(0.5 * coinMult('speak'));
   }
   sfx.good();
   revealSpeakWord();
@@ -900,6 +907,7 @@ function nextSpeak() {
 const dict = { ids: [], queue: [], total: 0, firstTry: new Map(), checked: false, status: '', showDe: false, timer: null, finished: false };
 
 function startDictation(set, ids) {
+  if (typeof avatarRunStart === 'function') avatarRunStart(); // Münzen-Zeile am Schluss zählt ab hier
   dict.ids = ids || set.words.filter((w) => w.foreign).map((w) => w.id);
   dict.queue = shuffle(dict.ids);
   dict.total = dict.queue.length;
@@ -934,6 +942,7 @@ function renderDictation() {
         ${stars(pct >= 0.9 ? 3 : pct >= 0.6 ? 2 : 1)}
         <h2>${ok === dict.total ? 'Super, alles gleich richtig geschrieben!' : 'Gut zugehört!'}</h2>
         <p class="result-line">${ok} von ${dict.total} Wörtern gleich beim ersten Mal richtig geschrieben.</p>
+        ${typeof avatarRunHTML === 'function' ? avatarRunHTML() : ''}
         ${hard.length ? `<ul class="word-chips">${wordsById(set, hard).map((w) => `<li><span lang="en">${esc(w.foreign)}</span>${sayBtn(w.foreign, set.lang)}</li>`).join('')}</ul>` : ''}
         <div class="row center">
           ${hard.length ? `<button class="btn primary" data-action="dict-again" data-which="hard">${icon('pencil2')} Diese ${hard.length} nochmal</button>` : ''}
@@ -982,6 +991,7 @@ function checkDict(giveUp = false) {
   dict.checked = true;
   dict.status = r.status;
   if (!dict.firstTry.has(w.id)) { dict.firstTry.set(w.id, r.status === 'correct'); trackWord(set, w.id, 'dictation', r.status); }
+  else if (r.status === 'correct' && typeof avatarEarnPoints === 'function') avatarEarnPoints(0.5 * coinMult('dictation')); // beim 2. Mal doch noch richtig: halber Punkt
   input.readOnly = true;
   input.classList.add(r.status);
   $('#d-submit').innerHTML = `Weiter ${icon('right')}`;
@@ -1029,6 +1039,7 @@ const TEST_TYPES = {
 const test = { phase: 'setup', types: new Set(['pic', 'de', 'listen', 'choice']), onlyIds: null, questions: [], idx: 0, checked: false, points: 0, timer: null };
 
 function startTest(set, ids = null) {
+  if (typeof avatarRunStart === 'function') avatarRunStart(); // Münzen-Zeile am Schluss zählt ab hier
   test.phase = 'setup';
   test.onlyIds = ids;
   test.questions = [];
@@ -1289,6 +1300,7 @@ function renderTestResult(set) {
       </div>
       <h2>${msg}</h2>
       <p class="result-line">${fmtPoints(test.points)} von ${total} Punkten. Fast richtige Antworten zählen einen halben Punkt.</p>
+      ${typeof avatarRunHTML === 'function' ? avatarRunHTML() : ''}
       ${testSummaryHTML(set)}
       <div class="row center">
         <button class="btn ${wrongIds.length ? 'ghost' : 'primary'}" data-action="test-restart">${icon('shuffle')} Neuer Test mit allen Wörtern</button>
