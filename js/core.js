@@ -1201,10 +1201,12 @@ async function fillPictures(set, { force = false, onProgress } = {}) {
 const brokenPics = new Set();
 /** Lehrperson hat „nur Wörter“ gewählt: in Übungen und Spielen keine Bilder (in der eigenen Kartenübersicht schon) */
 function picsHidden(word) {
-  const s = ctxSet();
+  // Die Portion, zu der das Wort gehört: meist die offene – beim Wiederholen kommen die Wörter aber aus mehreren Portionen
+  const c = ctxSet();
+  const s = c && c.words.includes(word) ? c : (db.sets || []).find((x) => x.noPics && x.words?.includes(word));
   if (!s || !s.noPics) return false;
   if (isOwnSet(s) && typeof ui === 'object' && ['set', 'edit', 'pics'].includes(ui.view)) return false;
-  return s.words.includes(word);
+  return true;
 }
 function effectivePic(word, lang) {
   if (picsHidden(word)) return null;
