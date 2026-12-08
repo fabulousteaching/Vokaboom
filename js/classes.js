@@ -101,7 +101,7 @@ async function kidLogin(username, pics) { // pics: [3, 7, 11] oder Passwort-Text
 }
 /** Mit einem Anmelde-Schlüssel als Kind anmelden. fromCookie: kam über das gemeinsame Anmelden aus Einmaleins. */
 async function kidStart(token, user, { fromCookie = false } = {}) {
-  if (isKid()) kidForget(false); // anderes Kind war noch angemeldet (geteiltes iPad)
+  if (isKid()) { try { if (typeof avatarFlushNow === 'function') await avatarFlushNow(2000); } catch { /* */ } kidForget(false); } // anderes Kind war noch angemeldet (geteiltes iPad)
   else saveNow(); // eigene Portionen bleiben unter dem normalen Speicherplatz
   Object.assign(kid, { token, username: user, first: '', initial: '', cls: '', sent: {}, status: 'ok', sso: fromCookie, e1: false });
   STORE_KEY = KID_DB_KEY;
@@ -188,6 +188,7 @@ const kidPushSoon = debounce(kidPushNow, 1500);
 async function kidLogout() {
   if (typeof previewGet === 'function' && previewGet()) { kidPreviewEnd(); return; }
   try { await kidPushNow(); } catch { /* */ }
+  try { if (typeof avatarFlushNow === 'function') await avatarFlushNow(); } catch { /* */ } // Punkte, die noch auf dem Gerät liegen, ins Münzkonto
   try { const c = await cloudClient(); await c.rpc('vokaboom_student_logout', { p_token: kid.token }); } catch { /* */ }
   if (SSO.kid.get()?.u === kid.username) SSO.kid.clear(); // gemeinsames Anmelden: auch in Einmaleins abmelden
   kidForget();
@@ -198,7 +199,7 @@ function kidForget(rerender = true) {
   if (rerender && typeof previewGet === 'function' && previewGet()) setTimeout(kidPreviewEnd, 0); // Kinder-Ansicht der Lehrperson: zurück in ihr Konto
   try { localStorage.removeItem(KID_KEY); localStorage.removeItem(KID_DB_KEY); } catch { /* */ }
   Object.assign(kid, { token: '', first: '', initial: '', username: '', cls: '', sent: {}, status: 'ok', sso: false, e1: false });
-  if (typeof AV === 'object') { AV.state = null; AV.draft = null; }
+  if (typeof AV === 'object') { AV.state = null; AV.draft = null; AV.capped = false; AV.capWarned = false; }
   STORE_KEY = MAIN_STORE_KEY;
   db = { sets: [], settings: structuredClone(DEFAULT_SETTINGS) };
   loadDB();
@@ -712,7 +713,7 @@ async function kidPreviewGo(sid) {
 async function kidPreviewEnd() {
   const p = previewGet();
   if (!p) return;
-  try { if (isKid()) { await kidPushNow().catch(() => {}); const c = await cloudClient(); await c.rpc('vokaboom_student_logout', { p_token: kid.token }); } } catch { /* */ }
+  try { if (isKid()) { await kidPushNow().catch(() => {}); if (typeof avatarFlushNow === 'function') await avatarFlushNow().catch(() => {}); const c = await cloudClient(); await c.rpc('vokaboom_student_logout', { p_token: kid.token }); } } catch { /* */ }
   try { if (typeof SSO === 'object' && SSO.kid.get()?.u === kid.username) SSO.kid.clear(); } catch { /* */ }
   try {
     localStorage.removeItem(KID_KEY); localStorage.removeItem(KID_DB_KEY);
