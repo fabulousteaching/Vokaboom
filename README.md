@@ -24,6 +24,8 @@ Kinder mit Login-Kärtchen gestalten eine eigene **3D-Figur** (runde Voxel-Figur
 
 **Advent-Teile (27. November bis 26. Dezember, jedes Jahr):** 25 Weihnachts-Teile für den Avatar (Samichlaus-Mütze und -Mantel, Elfen-Wams, Rentier, Schneemann, Schneefall …) und 12 fürs Kart (Rentier-Schlitten, Geschenk-Kart, Muster, Felgen, Licht, Dach-Deko). Sie sind in der Adventszeit **automatisch** im Shop (eigener Reiter 🎄 ganz vorne, einmal pro Jahr ein Hinweis «Neu: Advents-Skins!») – die Lehrperson muss **nichts freischalten**. Die Kinder kaufen sie wie alles andere mit ihren Münzen (8 bis 15 Münzen, Stufe Legendär). Danach verschwinden sie aus dem Shop; Gekauftes bleibt und ist im nächsten Advent wieder da. Auch ohne Datenbank-Update funktioniert der Kauf: Kennt die Datenbank die Teile noch nicht, bucht die App den Preis im gemeinsamen Münzkonto ab (in Teilen zu höchstens 5 Münzen, nie doppelt) und merkt sich den Kauf im Konto des Kindes; wird `supabase/avatar.sql` später ausgeführt, übernimmt die Datenbank diese Käufe aus dem Münz-Protokoll (nur wenn der volle Preis bezahlt wurde).
 
+**Bonus-Münzen** (Menü → Avatar & Münzen): an ein Kind oder die ganze Klasse verteilen – +5, +10, +20 antippen oder eine eigene Zahl eingeben (1 bis 500 pro Kind; ab 51 fragt Vokaboom nach). Gilt in Vokaboom und Teilmal.
+
 ## Portion in die andere Sprache verschieben
 
 Aus Versehen beim falschen Reiter gespeichert? Auf der Startseite die Portion am Griff ⠿ packen und auf den Reiter Englisch bzw. Französisch ziehen (am Handy erscheint beim Ziehen oben eine Ablage-Leiste). Automatisch gefundene Bilder werden danach für die neue Sprache neu gesucht; selbst gewählte Bilder bleiben.
