@@ -154,8 +154,8 @@ async function kidRefresh() {
   saveNow();
   renderShell(); bindTopSearch();
   if (typeof avatarLoad === 'function') avatarLoad(true).then(() => { if (ui.view === 'home' && isKid()) render(); });
-  if (ui.view !== 'home' && ui.view !== 'avatar' && !currentSet()) ui.view = 'home';
-  if (['home', 'set'].includes(ui.view)) render(); else renderCrumbs();
+  if (!['home', 'avatar', 'live'].includes(ui.view) && !currentSet()) ui.view = 'home'; // Live-Spiel: Kind bleibt im Warteraum (kam per QR-Code)
+  if (['home', 'set', 'live'].includes(ui.view)) render(); else renderCrumbs();
 }
 
 async function kidPushNow() {
@@ -196,6 +196,7 @@ async function kidLogout() {
 }
 /** Kind abmelden: dessen Daten vom Gerät entfernen, eigene Portionen wieder laden */
 function kidForget(rerender = true) {
+  if (typeof LV === 'object' && LV.role === 'player') { liveForget(); liveStop(); } // abgemeldet: auch aus dem Live-Spiel raus
   if (rerender && typeof previewGet === 'function' && previewGet()) setTimeout(kidPreviewEnd, 0); // Kinder-Ansicht der Lehrperson: zurück in ihr Konto
   try { localStorage.removeItem(KID_KEY); localStorage.removeItem(KID_DB_KEY); } catch { /* */ }
   Object.assign(kid, { token: '', first: '', initial: '', username: '', cls: '', sent: {}, status: 'ok', sso: false, e1: false });

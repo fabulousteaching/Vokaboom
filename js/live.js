@@ -62,11 +62,32 @@ function liveKept() {
   try { const k = JSON.parse(sessionStorage.getItem(LV_KEEP) || 'null'); return k && k.code && k.name && Date.now() - k.ts < 60 * 60000 ? k : null; } catch { return null; }
 }
 function liveStop() {
+  if (LV.role === 'host') { try { LV.ch?.send({ t: 'bye' }); } catch { /* */ } } // Kinder wissen: Runde vorbei
   liveWakeOff();
   LV.timers.forEach((t) => { clearTimeout(t); clearInterval(t); });
   LV.timers = [];
   try { LV.ch?.close(); } catch { /* */ }
-  Object.assign(LV, { role: '', code: '', ch: null, kind: '', set: null, players: new Map(), me: null, st: {}, hello: null, keptCard: null, lastMsg: 0 });
+  Object.assign(LV, { role: '', code: '', ch: null, kind: '', set: null, players: new Map(), me: null, st: {}, hello: null, keptCard: null, lastMsg: 0, miss: 0 });
+  liveBar();
+}
+/* Kind: Einmal beigetreten, bleibt es dabei – auch wenn es im Warteraum an seinem Avatar bastelt oder sonst in Vokaboom
+   herumschaut. Solange es nicht im Live-Spiel ist, zeigt eine Leiste unten „Du bist dabei“. Startet die Lehrperson
+   (oder kommt die nächste Frage / die Siegerehrung), geht es automatisch zurück ins Spiel. Raus nur mit „Spiel verlassen“,
+   wenn die Lehrperson beendet oder wenn lange (10 Min.) nichts mehr von ihr kommt. */
+const livePlaying = () => ['q', 'reveal', 'bingo'].includes(LV.st.phase);
+function liveBar() {
+  let el = document.getElementById('live-bar');
+  const show = LV.role === 'player' && !!LV.me && !LV.st.over && typeof ui === 'object' && ui.view !== 'live';
+  document.body.classList.toggle('has-live-bar', show);
+  if (!show) { el?.remove(); return; }
+  const html = `<span class="live-bar-txt"><span aria-hidden="true">🎯</span> <span class="lb-k"><strong>Live-Spiel</strong> · </span>${livePlaying() ? 'Es läuft!' : 'Du bist dabei'}</span>
+    <button class="btn small" data-action="live-back">${livePlaying() ? 'Zurück zum Spiel' : 'Zum Warteraum'} ${icon('right')}</button>`;
+  if (!el) { el = document.createElement('div'); el.id = 'live-bar'; el.className = 'live-bar'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+}
+function liveComeBack() {
+  if (ui.modal) closeModal(true);
+  go('live');
 }
 const joinUrl = (code) => `${siteUrl()}#live=${code}`;
 
@@ -236,6 +257,8 @@ function hostMsg(m) {
 
 /* ---------- Bildschirm der Lehrperson ---------- */
 function renderLive() {
+  if (LV.role === 'player' && ui.view !== 'live') { liveBar(); return; } // Kind ist gerade woanders (z. B. beim Avatar)
+  liveBar();
   const v = $('#view');
   if (LV.role === 'host') {
     if (!LV.set) { go('home'); return; }
@@ -527,6 +550,8 @@ function bingoHostHTML() {
    Kinder: mitmachen
    ========================================================= */
 function openJoin(code = '', fromQr = false) {
+  // schon dabei (nochmals QR-Code gescannt oder „Live-Spiel beitreten“ angetippt): einfach zurück in den Warteraum
+  if (LV.role === 'player' && !LV.st.over && (!code || code.toUpperCase() === LV.code)) { liveComeBack(); return; }
   liveStop();
   LV.role = '';
   LV.st = { code: (code || '').toUpperCase(), fromQr };
@@ -590,16 +615,44 @@ async function liveJoin(code, name, kept = null) {
   hello();
   lvEvery(() => { if (!LV.st.kind) hello(); }, 2000); // bis die Lehrperson antwortet
   // hört das Kind länger nichts von der Lehrperson (die meldet sich alle 2,5 s), meldet es sich neu
-  LV.lastMsg = Date.now();
-  lvEvery(() => { if (Date.now() - (LV.lastMsg || 0) > 9000) hello(); }, 5000);
+  LV.lastMsg = Date.now(); LV.miss = 0;
+  lvEvery(() => {
+    if (LV.st.over || Date.now() - (LV.lastMsg || 0) <= 9000) return;
+    hello();
+    // Lehrperson weg (Fenster geschlossen, ohne „Beenden“)? Erst nach 10 Min. Stille, gezählt nur bei offenem Bildschirm
+    if (document.visibilityState === 'visible' && ++LV.miss >= 120) liveGone('Die Live-Runde ist vorbei.');
+  }, 5000);
   if (kept) lvLater(() => { if (LV.role === 'player' && !LV.st.kind) { liveForget(); liveStop(); go('home'); toast('Die Live-Runde ist vorbei.'); } }, 20000);
   liveWakeOn();
   liveKeep();
   renderLive();
 }
+/** Runde vorbei: raus, und – wenn das Kind gerade im Live-Spiel ist – auf die Startseite */
+function liveGone(text) {
+  const here = ui.view === 'live';
+  liveForget(); liveStop();
+  if (here) go('home');
+  toast(text);
+}
 function playerMsg(m) {
   if (!m || LV.role !== 'player') return;
-  LV.lastMsg = Date.now();
+  const s0 = LV.st, before = `${s0.phase}|${s0.qi}|${s0.round}`;
+  playerMsgIn(m);
+  if (LV.role !== 'player') return;
+  const s = LV.st;
+  // Spiel startet, nächste Frage, neue Bingo-Runde, nächstes Bingo-Wort oder Siegerehrung: Kind, das gerade woanders ist, kommt zurück
+  const next = `${s.phase}|${s.qi}|${s.round}` !== before || (m.t === 'call' && s.phase === 'bingo');
+  if (ui.view !== 'live' && !s.over && next && ['q', 'bingo', 'end'].includes(s.phase)) liveComeBack();
+  else liveBar();
+}
+function playerMsgIn(m) {
+  LV.lastMsg = Date.now(); LV.miss = 0;
+  if (m.t === 'bye') {
+    // Lehrperson hat beendet. Siegerehrung bleibt stehen (dort geht es mit „Fertig“ weiter), sonst raus
+    if (LV.st.phase === 'end' && ui.view === 'live') { LV.st.over = true; liveForget(); try { LV.ch?.close(); } catch { /* */ } LV.ch = null; return; }
+    liveGone('Die Lehrperson hat das Live-Spiel beendet.');
+    return;
+  }
   if (m.t === 'denied' && m.id === LV.me?.id) {
     const code = LV.code;
     liveStop(); LV.role = ''; LV.st = { code, fromQr: true };
@@ -695,7 +748,13 @@ function bingoLine() { const m = LV.st.marked; return BINGO_LINES.find((l) => l.
 function playerHTML() {
   const s = LV.st;
   const head = `<p class="live-me">${esc(LV.me.name)} · Code ${LV.code}</p>`;
-  if (!s.kind || s.phase === 'wait') return `<section class="mode live-play">${head}<div class="test-card center"><span class="spinner"></span><h2>Du bist dabei!</h2><p class="lead">Warte, bis deine Lehrperson startet …</p></div></section>`;
+  if (!s.kind || s.phase === 'wait') {
+    const av = isKid() && typeof avatarOn === 'function' && avatarOn() && typeof avatarOpen === 'function';
+    return `<section class="mode live-play">${head}<div class="test-card center live-wait"><span class="spinner"></span><h2>Du bist dabei!</h2><p class="lead">Warte, bis deine Lehrperson startet …</p>
+      ${av ? `<p class="small muted">Bis es losgeht, kannst du an deinem Avatar basteln. Sobald das Spiel startet, kommst du automatisch hierher zurück.</p>
+      <button class="btn primary" data-action="avatar-open">🧍 Avatar gestalten</button>` : ''}
+      <button class="btn ghost small live-leave" data-action="live-leave">Spiel verlassen</button></div></section>`;
+  }
   if (s.kind === 'quiz') {
     if (s.phase === 'q') {
       const q = s.q;
@@ -744,6 +803,7 @@ const liveActions = {
   'live-host': (el) => liveHost(el.dataset.kind),
   'live-close': () => { const set = LV.set; liveStop(); if (set) openSet(set.id); else go('home'); },
   'live-join': () => openJoin(),
+  'live-back': () => liveComeBack(),
   'live-leave': () => { liveForget(); liveStop(); go('home'); },
   'quiz-start': () => quizStart(),
   'lv-n': (el) => { LV.cfg.n = el.dataset.v === 'all' ? 'all' : +el.dataset.v; liveRefreshLobby(); },
@@ -799,6 +859,6 @@ function liveFromHash() {
     return true;
   }
   try { history.replaceState(null, '', location.pathname + location.search); } catch { /* */ }
-  openJoin(m[1], true);
+  openJoin(m[1], true); // schon in dieser Runde: zurück in den Warteraum (siehe openJoin)
   return true;
 }

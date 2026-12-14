@@ -497,6 +497,7 @@ async function checkForUpdate() {
     const live = ((await r.text()).match(/js\/main\.js\?v=(\d+)/) || [])[1];
     if (!live || live <= APP_VERSION) return;
     const key = 'vokaboom.reloadedFor';
+    if (typeof LV === 'object' && LV.role) return; // Live-Spiel läuft: nicht neu laden, später nochmals nachsehen
     let tried = '';
     try { tried = sessionStorage.getItem(key) || ''; sessionStorage.setItem(key, live); } catch { /* */ }
     const busy = ['test', 'dictation', 'speak', 'write'].includes(ui.view) || !!ui.modal;
