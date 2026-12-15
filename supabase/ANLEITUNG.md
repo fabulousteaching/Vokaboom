@@ -280,6 +280,15 @@ Absender ist eine Adresse deiner Domain (z. B. `einladung@fabulousteaching.ch`) 
 
 Statt Brevo geht auch [Resend](https://resend.com): dann das Secret `RESEND_API_KEY` statt `BREVO_API_KEY` (Domain dort ebenfalls bestätigen).
 
+**Wenn es nicht klappt** (nach jeder Änderung die Seite einmal neu laden – Vokaboom versucht es nach einem «noch nicht eingerichtet» erst nach dem Neuladen wieder):
+
+- **Es öffnet sich ohne Hinweis das alte Fenster mit «E-Mail schreiben»:** Die Funktion ist noch nicht richtig eingerichtet. Prüfen: Name genau `invite-mail`, beide Secrets gesetzt (`MAIL_FROM` als ganze Adresse), `einladung-mail.sql` ausgeführt.
+- **Hinweis «… konnte die E-Mail gerade nicht verschicken»:** Brevo hat abgelehnt. In Supabase → **Edge Functions** → `invite-mail` → **Logs** steht eine Zeile «Mail 401 …» oder «Mail 400 …» mit dem Grund. 401 mit «unrecognised IP address»: in Brevo unter **Security → Authorised IPs** die Sperre für unbekannte IP-Adressen ausschalten (Supabase verschickt von wechselnden Adressen). 401 sonst: API-Schlüssel falsch kopiert. 400 «sender»: Absender bzw. Domain in Brevo noch nicht bestätigt.
+- **Meldung «Invalid JWT» in den Logs:** «Verify JWT» bei der Funktion ausschalten.
+- **E-Mail landet im Spam:** Domain-Bestätigung in Brevo prüfen (alle Einträge grün), DMARC-Eintrag vorhanden.
+
+**Gleich mit erledigen – «Passwort vergessen?» für alle:** Brevo → **SMTP & API** → Reiter **SMTP** → **Generate a new SMTP key**. Dann in Supabase → **Authentication → Emails → SMTP Settings** → **Enable Custom SMTP**: Absender-Adresse wie `MAIL_FROM`, Absender-Name «Vokaboom», Host `smtp-relay.brevo.com`, Port `587`, Benutzername = das SMTP-Login, das Brevo dort anzeigt, Passwort = der SMTP-Schlüssel (nicht der API-Schlüssel). Danach unter **Authentication → Rate Limits** die E-Mails pro Stunde z. B. auf 30 setzen. Ab dann kommt «Passwort vergessen?» bei allen Lehrpersonen an, und das Zurücksetzen per SQL braucht es nicht mehr.
+
 ## Aussprechen: Vergleich mit der Vorlage
 
 - Die Punkte werden wie bisher ohne Vorlage berechnet (die Anhebung im Verhältnis zur Vorlage war zu grosszügig und ist ausgeschaltet).
