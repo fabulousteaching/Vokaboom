@@ -266,28 +266,46 @@ Fehlt die Funktion oder der Schlüssel, zeigt Vokaboom in der Portion einen Hinw
 
 Lädt eine Lehrperson jemanden zu ihrer Klasse ein, kann Vokaboom (und Teilmal) die Einladung **direkt per E-Mail verschicken**. Einmal einrichten genügt für beide Tools. Ohne diese Einrichtung öffnet sich wie bisher das eigene Mailprogramm mit fertigem Text, oder man kopiert den Link.
 
-Absender ist eine Adresse deiner Domain (z. B. `einladung@fabulousteaching.ch`) mit dem Namen «Vokaboom» bzw. «Teilmal». Antworten gehen direkt an die einladende Lehrperson. An den E-Mail-Dienst gehen nur die beiden Adressen, der Klassenname und der Link, keine Daten der Kinder. Grenzen: dieselbe Einladung höchstens 5-mal (frühestens nach 1 Minute nochmals), höchstens 20 E-Mails pro Lehrperson und Tag, 250 insgesamt pro Tag.
+Absender ist eine Adresse deiner Domain (z. B. `noreply@fabulousteaching.ch`) mit dem Namen «Vokaboom» bzw. «Teilmal». Antworten gehen trotzdem direkt an die einladende Lehrperson (Reply-To). Verschickt wird nur, was in der Einladung steht: die beiden Adressen der Lehrpersonen, der Klassenname und der Link – keine Daten der Kinder. Grenzen: dieselbe Einladung höchstens 5-mal (frühestens nach 1 Minute nochmals), höchstens 20 E-Mails pro Lehrperson und Tag, 250 insgesamt pro Tag.
 
-1. **E-Mail-Dienst:** Konto bei [Brevo](https://www.brevo.com) (Firma in Frankreich, Server in der EU, gratis bis 300 E-Mails pro Tag). Hast du Brevo schon für die Supabase-E-Mails eingerichtet (Abschnitt 4), nimm dasselbe Konto.
-2. **Domain bestätigen:** Brevo → **Senders, Domains & Dedicated IPs** → **Domains** → `fabulousteaching.ch` hinzufügen und die angezeigten DNS-Einträge (Brevo-Code, DKIM, DMARC) beim Anbieter deiner Domain eintragen. Ohne bestätigte Domain landen die E-Mails oft im Spam oder kommen gar nicht an.
-3. **API-Schlüssel:** Brevo → **SMTP & API** → **API Keys** → **Generate a new API key**. (Nie in die App oder in den Chat kopieren.)
-4. **SQL:** `supabase/einladung-mail.sql` im SQL-Editor ausführen (gilt für Vokaboom und Teilmal).
-5. **Funktion anlegen:** Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor** → Name genau `invite-mail` → den ganzen Inhalt von `supabase/functions/invite-mail/index.ts` einfügen → **Deploy**. Bei der Funktion **«Verify JWT» ausschalten** (sie prüft die Anmeldung selbst).
-6. **Secrets:** Supabase → **Edge Functions** → **Secrets** → **Add new secret**:
-   - `BREVO_API_KEY` = der Schlüssel aus Schritt 3
-   - `MAIL_FROM` = die Absender-Adresse, z. B. `einladung@fabulousteaching.ch` (muss zur bestätigten Domain gehören)
-7. **Testen:** In einer eigenen Klasse eine zweite Adresse von dir einladen. Es erscheint «Einladung verschickt», und die E-Mail kommt an.
+### Empfohlen: über dein Postfach bei Infomaniak
 
-Statt Brevo geht auch [Resend](https://resend.com): dann das Secret `RESEND_API_KEY` statt `BREVO_API_KEY` (Domain dort ebenfalls bestätigen).
+Die Domain verschickt ihre E-Mails schon über Infomaniak – es braucht **keine DNS-Einträge** und kein weiteres Konto, und die Daten bleiben in der Schweiz.
 
-**Wenn es nicht klappt** (nach jeder Änderung die Seite einmal neu laden – Vokaboom versucht es nach einem «noch nicht eingerichtet» erst nach dem Neuladen wieder):
+1. **Adresse:** Bei Infomaniak eine Absender-Adresse wählen, z. B. `noreply@fabulousteaching.ch` – als **Alias** (sekundäre Adresse) eines bestehenden Postfachs oder als eigenes Postfach. Ein eigenes Postfach nur dafür ist am sichersten, weil sein Passwort in Supabase liegt.
+2. **SQL:** `supabase/einladung-mail.sql` im SQL-Editor ausführen (gilt für Vokaboom und Teilmal).
+3. **Funktion anlegen:** Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor** → Name genau `invite-mail` → den ganzen Inhalt von `supabase/functions/invite-mail/index.ts` einfügen → **Deploy**. Bei der Funktion **«Verify JWT» ausschalten** (sie prüft die Anmeldung selbst).
+4. **Secrets:** Supabase → **Edge Functions** → **Secrets** → **Add new secret**:
+   - `SMTP_HOST` = `mail.infomaniak.com`
+   - `SMTP_PORT` = `465` (Supabase sperrt die Ports 25 und 587)
+   - `SMTP_USER` = die Adresse des Postfachs, mit der du dich anmeldest (bei einem Alias: das Postfach, zu dem er gehört)
+   - `SMTP_PASS` = das Passwort dieses Postfachs
+   - `MAIL_FROM` = `noreply@fabulousteaching.ch`
+   - freiwillig `MAIL_FROM_TEILMAL` = eigene Absender-Adresse für Einladungen aus Teilmal (fehlt sie, gilt `MAIL_FROM` für beide)
+   Jede Absender-Adresse muss **zum Postfach von `SMTP_USER` gehören** (das Postfach selbst oder ein Alias davon), sonst lehnt Infomaniak sie ab.
+5. **Testen:** Vokaboom neu laden, in einer eigenen Klasse eine zweite Adresse von dir einladen. Es erscheint «Einladung verschickt», und die E-Mail kommt an. Die Test-Einladung danach «Zurückziehen».
 
-- **Es öffnet sich ohne Hinweis das alte Fenster mit «E-Mail schreiben»:** Die Funktion ist noch nicht richtig eingerichtet. Prüfen: Name genau `invite-mail`, beide Secrets gesetzt (`MAIL_FROM` als ganze Adresse), `einladung-mail.sql` ausgeführt.
-- **Hinweis «… konnte die E-Mail gerade nicht verschicken»:** Brevo hat abgelehnt. In Supabase → **Edge Functions** → `invite-mail` → **Logs** steht eine Zeile «Mail 401 …» oder «Mail 400 …» mit dem Grund. 401 mit «unrecognised IP address»: in Brevo unter **Security → Authorised IPs** die Sperre für unbekannte IP-Adressen ausschalten (Supabase verschickt von wechselnden Adressen). 401 sonst: API-Schlüssel falsch kopiert. 400 «sender»: Absender bzw. Domain in Brevo noch nicht bestätigt.
+**Gleich mit erledigen – «Passwort vergessen?» für alle:** Supabase → **Authentication → Emails → SMTP Settings** → **Enable Custom SMTP**: Absender-Adresse wie `MAIL_FROM`, Absender-Name «Vokaboom», Host `mail.infomaniak.com`, Port `465`, Benutzername und Passwort wie `SMTP_USER` / `SMTP_PASS`. Danach unter **Authentication → Rate Limits** die E-Mails pro Stunde z. B. auf 30 setzen. Ab dann kommt «Passwort vergessen?» bei allen Lehrpersonen an, und das Zurücksetzen per SQL braucht es nicht mehr.
+
+### Alternative: Brevo oder Resend
+
+Statt der `SMTP_…`-Secrets geht auch ein E-Mail-Dienst. Sind die `SMTP_…`-Secrets gesetzt, haben sie Vorrang.
+
+- **[Brevo](https://www.brevo.com)** (Server in der EU, gratis bis 300 E-Mails pro Tag): Domain unter **Absender:innen, Domains, IPs → Domains** bestätigen (die angezeigten DNS-Einträge eintragen; einen bestehenden `_dmarc`-Eintrag nicht doppeln), unter **SMTP & API → API Keys** einen Schlüssel erstellen und unter **Sicherheit → Authorised IPs** die Sperre für unbekannte IP-Adressen ausschalten. Secrets: `BREVO_API_KEY` und `MAIL_FROM` (jede Absender-Adresse, auch `MAIL_FROM_TEILMAL`, muss auf der bestätigten Domain liegen).
+- **[Resend](https://resend.com):** Domain dort bestätigen, Secrets `RESEND_API_KEY` und `MAIL_FROM`.
+
+### Wenn es nicht klappt
+
+Nach jeder Änderung die Seite einmal neu laden – Vokaboom versucht es nach einem «noch nicht eingerichtet» erst nach dem Neuladen wieder.
+
+- **Es öffnet sich ohne Hinweis das alte Fenster mit «E-Mail schreiben»:** Die Funktion ist noch nicht richtig eingerichtet. Prüfen: Name genau `invite-mail`, Secrets gesetzt (`MAIL_FROM` als ganze Adresse), `einladung-mail.sql` ausgeführt.
+- **Hinweis «… konnte die E-Mail gerade nicht verschicken»:** In Supabase → **Edge Functions** → `invite-mail` → **Logs** steht der Grund:
+  - «Mail SMTP EAUTH»: `SMTP_USER` oder `SMTP_PASS` falsch.
+  - «Mail SMTP ETIMEDOUT», «ESOCKET» oder «ECONNECTION»: `SMTP_HOST` oder `SMTP_PORT` falsch (`mail.infomaniak.com`, `465`).
+  - «Mail SMTP EENVELOPE» oder «EMESSAGE»: Infomaniak lehnt die Absender-Adresse ab – sie gehört nicht zum Postfach von `SMTP_USER`.
+  - Brevo: «Mail 401 … unrecognised IP address» → Authorised IPs ausschalten; «Mail 401» sonst → API-Schlüssel falsch; «Mail 400 … sender» → Absender bzw. Domain noch nicht bestätigt.
 - **Meldung «Invalid JWT» in den Logs:** «Verify JWT» bei der Funktion ausschalten.
-- **E-Mail landet im Spam:** Domain-Bestätigung in Brevo prüfen (alle Einträge grün), DMARC-Eintrag vorhanden.
-
-**Gleich mit erledigen – «Passwort vergessen?» für alle:** Brevo → **SMTP & API** → Reiter **SMTP** → **Generate a new SMTP key**. Dann in Supabase → **Authentication → Emails → SMTP Settings** → **Enable Custom SMTP**: Absender-Adresse wie `MAIL_FROM`, Absender-Name «Vokaboom», Host `smtp-relay.brevo.com`, Port `587`, Benutzername = das SMTP-Login, das Brevo dort anzeigt, Passwort = der SMTP-Schlüssel (nicht der API-Schlüssel). Danach unter **Authentication → Rate Limits** die E-Mails pro Stunde z. B. auf 30 setzen. Ab dann kommt «Passwort vergessen?» bei allen Lehrpersonen an, und das Zurücksetzen per SQL braucht es nicht mehr.
+- **E-Mail landet im Spam:** Absender-Adresse muss auf `fabulousteaching.ch` liegen (keine Gmail-Adresse o. Ä.).
 
 ## Aussprechen: Vergleich mit der Vorlage
 
