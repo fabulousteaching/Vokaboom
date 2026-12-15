@@ -158,13 +158,14 @@ function menuSectionHTML(sec) {
       const list = klass.list || [];
       return `${list.length ? `<div class="cls-list">${list.map((c) => {
           const nKids = studentsOf(c.id).length, nSets = (c.set_ids || []).filter((id) => getSet(id)).length, mode = reviewMode(c);
+          const lock = classMay(c, 'settings') ? '' : `disabled title="${PERM_ONLY}"`;
           return `<article class="cls-card">
-            <header><h3>${esc(c.name)}</h3><small>${nKids} ${nKids === 1 ? 'Kind' : 'Kinder'} · ${nSets} ${nSets === 1 ? 'Portion' : 'Portionen'} freigegeben</small></header>
+            <header><h3><button type="button" class="cls-name" data-action="menu-class" data-id="${c.id}" title="Klasse öffnen">${esc(c.name)}<span aria-hidden="true">›</span></button></h3><small>${nKids} ${nKids === 1 ? 'Kind' : 'Kinder'} · ${nSets} ${nSets === 1 ? 'Portion' : 'Portionen'} freigegeben</small></header>
             <div class="cls-links">${CLASS_TABS.map(([tab, ic, name]) => `<button type="button" class="cls-link" data-action="menu-class" data-id="${c.id}" data-tab="${tab}">${icon(ic)}<span>${name}</span></button>`).join('')}</div>
             <div class="cls-review"><span class="small">🧠 Wiederholen:</span>
               <div class="seg small" role="group" aria-label="Wiederholen in ${esc(c.name)}">
-                <button type="button" class="seg-btn" data-action="menu-class-review" data-id="${c.id}" data-mode="type" aria-pressed="${mode === 'type'}">⌨️ Eintippen</button>
-                <button type="button" class="seg-btn" data-action="menu-class-review" data-id="${c.id}" data-mode="choice" aria-pressed="${mode === 'choice'}">👆 Auswählen</button>
+                <button type="button" class="seg-btn" data-action="menu-class-review" data-id="${c.id}" data-mode="type" aria-pressed="${mode === 'type'}" ${lock}>⌨️ Eintippen</button>
+                <button type="button" class="seg-btn" data-action="menu-class-review" data-id="${c.id}" data-mode="choice" aria-pressed="${mode === 'choice'}" ${lock}>👆 Auswählen</button>
               </div></div>
           </article>`;
         }).join('')}</div>` : '<p class="empty">Du hast noch keine Klasse.</p>'}
@@ -189,7 +190,7 @@ function menuSectionHTML(sec) {
           </div>
           ${c.secret === 'class' ? `<div class="field class-pw-list"><span class="label">Klassenpasswörter</span>
             ${(klass.list || []).length ? klass.list.map((k) => `<label class="class-pw-row"><span>${esc(k.name)}</span>
-              <input type="text" data-class-pw="${k.id}" value="${esc(k.class_pw || '')}" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="z. B. Sommer2026"></label>`).join('')
+              <input type="text" data-class-pw="${k.id}" value="${esc(k.class_pw || '')}" ${classMay(k, 'logins') ? '' : `disabled title="${PERM_ONLY}"`} maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="z. B. Sommer2026"></label>`).join('')
               : '<p class="small muted">Noch keine Klassen.</p>'}
             <small class="muted">Klassen ohne Klassenpasswort bekommen Kärtchen mit Bildern. Die Bilder und das eigene Passwort jedes Kindes funktionieren weiterhin.</small></div>` : ''}
           ${c.secret === 'password' && klass.oldPw ? OLD_PW_NOTE : ''}

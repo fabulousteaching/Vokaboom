@@ -92,7 +92,7 @@ Jedes Lehrmittel und jede Unit gibt es nur einmal. Wer „new world“ anlegen w
 
 ## Klassen und Kinder-Logins
 
-Mit Konto gibt es auf der Startseite (und im **Menü → Klassenübersicht**) den Knopf **Meine Klassen**. In der Klassenübersicht steht jede Klasse mit Direktlinks zu Kinder, Portionen, Kärtchen und Auswertung sowie der Einstellung fürs Wiederholen.
+Mit Konto gibt es auf der Startseite (und im **Menü → Klassenübersicht**) den Knopf **Meine Klassen**. In der Klassenübersicht steht jede Klasse mit Direktlinks zu Kinder, Portionen, Kärtchen und Auswertung sowie der Einstellung fürs Wiederholen. Ein Klick auf den Klassennamen öffnet die Klasse.
 
 **Menü:** Oben rechts gibt es einen einzigen Knopf **Menü**. Links die Bereiche, rechts die Einstellungen: Konto · Klassenübersicht · Login-Kärtchen · Avatar & Münzen · Stimme & Aussprache · Mikrofon.
 
@@ -120,6 +120,19 @@ Dafür `supabase/vokabelwelt.sql` nochmals ganz ausführen (bestehende Kinder be
 Dafür braucht es die Tabellen für Klassen: `supabase/vokabelwelt.sql` nochmals ganz im SQL Editor ausführen (bestehende Daten bleiben erhalten).
 
 - **Neu: Ausnahmen für einzelne Kinder** brauchen die Spalte `rules`. Dafür `supabase/vokabelwelt.sql` nochmals ganz ausführen. Bis dahin funktionieren die Klassen wie bisher, nur das Anpassen für einzelne Kinder ist noch nicht möglich (Vokaboom zeigt dann einen Hinweis).
+
+## Weitere Lehrpersonen und ihre Rechte
+
+Wem die Klasse gehört (die **Hauptlehrperson**), kann unter **Klasse → Kinder → Lehrpersonen dieser Klasse** weitere Lehrpersonen einladen. Alle Lehrpersonen der Klasse sehen die Übersicht. Was eine eingeladene Lehrperson ändern darf, legt die Hauptlehrperson beim Knopf **Rechte** fest:
+
+- **Kinder hinzufügen**
+- **Kinder löschen** – zuerst **aus**: Kinder löschen kann am Anfang nur die Hauptlehrperson.
+- **Login-Kärtchen**: neue Bilder und Passwörter, Klassenpasswort
+- **Portionen, Spielsperren und Einstellungen**: Portionen freigeben, Spiele sperren, Wiederholen, Klasse umbenennen
+
+Die Klasse löschen und Lehrpersonen einladen oder entfernen kann immer nur die Hauptlehrperson. Was jemand nicht darf, sieht diese Person in Vokaboom gar nicht erst (oder nur zum Ansehen, mit 🔒). Ist die Klasse mit Teilmal verbunden, gelten die Rechte in beiden Tools gleich. Supabase prüft die Rechte auch selbst – sie lassen sich also nicht umgehen.
+
+Dafür `supabase/vokabelwelt.sql` nochmals ganz ausführen und für Teilmal `einmaleins.sql`. **Achtung:** Danach dürfen schon eingeladene Lehrpersonen keine Kinder mehr löschen, bis du es ihnen bei **Rechte** wieder erlaubst.
 
 ## Zusammen mit Teilmal (früher «Einmaleins»)
 

@@ -1805,6 +1805,11 @@ html.playing .game-mode :is(.rn, .balloon-sky) { min-height: 0; max-height: none
 .invite-why { background: var(--orange-wash); color: var(--ink); padding: .6rem .85rem; border-radius: 12px; font-size: .92rem; }
 .team-modal .modal-body { display: grid; gap: .7rem; }
 .team-modal .row.end { justify-content: flex-end; }
+.team-perms { flex-basis: 100%; color: var(--ink-3); font-size: .82rem; padding-left: 1.7rem; }
+.perm-list { display: grid; gap: .75rem; padding: .2rem 0; }
+.perm-lock { display: contents; }
+.perm-note { margin: 0 0 .8rem; padding: .5rem .8rem; border-radius: 12px; background: var(--paper-2); color: var(--ink-2); font-size: .9rem; }
+.class-grid.single { grid-template-columns: minmax(0, 1fr); }
 
 /* Kinder-Ansicht der Lehrperson: Balken oben */
 .preview-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 950; display: flex; align-items: center; justify-content: center; gap: .9rem; flex-wrap: wrap; padding: .5rem .9rem calc(.5rem + env(safe-area-inset-bottom)); background: #1f2430; color: #fff; font-size: .95rem; box-shadow: 0 -6px 24px rgba(0, 0, 0, .25); }

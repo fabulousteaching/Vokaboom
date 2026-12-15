@@ -271,8 +271,8 @@ create table if not exists public.vokaboom_login_fails (
 );
 
 -- Zugriffsregeln: Die Lehrperson sieht nur ihre eigenen Klassen, Kinder und deren Übungsstand.
--- Weitere Lehrpersonen einer Klasse (eingeladen von der Lehrperson, der die Klasse gehört).
--- Sie dürfen alles ausser: die Klasse löschen, Lehrpersonen einladen oder entfernen.
+-- Weitere Lehrpersonen einer Klasse (eingeladen von der Hauptlehrperson, der die Klasse gehört).
+-- Nie: die Klasse löschen, Lehrpersonen einladen oder entfernen. Den Rest legt die Hauptlehrperson pro Lehrperson fest (perms).
 create table if not exists public.vokaboom_class_teachers (
   class_id uuid not null references public.vokaboom_classes (id) on delete cascade,
   teacher_id uuid not null references auth.users (id) on delete cascade,
@@ -280,6 +280,10 @@ create table if not exists public.vokaboom_class_teachers (
   primary key (class_id, teacher_id)
 );
 create index if not exists vokaboom_class_teachers_teacher on public.vokaboom_class_teachers (teacher_id);
+-- Rechte (gleich in Teilmal): kids = Kinder hinzufügen, del = Kinder löschen, logins = neue Bilder und Passwörter
+-- (auch Klassenpasswort), settings = Portionen, Spielsperren, Wiederholen, Name der Klasse.
+-- Fehlt ein Recht in perms, gilt der Standard: alles ausser Kinder löschen.
+alter table public.vokaboom_class_teachers add column if not exists perms jsonb not null default '{}'::jsonb;
 -- Einladungen: Der Link (token) gilt 30 Tage und nur für das Konto mit genau dieser E-Mail-Adresse.
 create table if not exists public.vokaboom_class_invites (
   token uuid primary key default gen_random_uuid(),
@@ -309,6 +313,17 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke execute on function public.vokaboom_class_can(uuid) from public, anon;
 grant execute on function public.vokaboom_class_can(uuid) to authenticated;
+
+-- Darf die angemeldete Lehrperson das in dieser Klasse? (Hauptlehrperson: alles; weitere Lehrpersonen: laut perms)
+create or replace function public.vokaboom_class_may(p_class uuid, p_perm text)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.vokaboom_classes c where c.id = p_class and c.teacher_id = (select auth.uid()))
+      or exists (select 1 from public.vokaboom_class_teachers t where t.class_id = p_class and t.teacher_id = (select auth.uid())
+        and case when jsonb_typeof(t.perms -> p_perm) = 'boolean' then (t.perms ->> p_perm)::boolean else p_perm <> 'del' end);
+$$;
+revoke execute on function public.vokaboom_class_may(uuid, text) from public, anon;
+grant execute on function public.vokaboom_class_may(uuid, text) to authenticated;
 
 alter table public.vokaboom_classes enable row level security;
 alter table public.vokaboom_students enable row level security;
@@ -350,6 +365,58 @@ create policy "kinder ändern" on public.vokaboom_students for update to authent
   using (public.vokaboom_class_can(class_id)) with check (public.vokaboom_class_can(class_id));
 create policy "kinder löschen" on public.vokaboom_students for delete to authenticated
   using (public.vokaboom_class_can(class_id));
+-- Löschen nur mit Recht «del» – als Fehlermeldung, damit die App nicht meint, es sei gelöscht
+create or replace function public.vokaboom_students_del_guard()
+returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if current_user = 'authenticated' and not public.vokaboom_class_may(old.class_id, 'del') then
+    raise exception 'not_allowed_del' using errcode = '42501';
+  end if;
+  return old;
+end;
+$$;
+drop trigger if exists vokaboom_students_del_guard on public.vokaboom_students;
+create trigger vokaboom_students_del_guard before delete on public.vokaboom_students
+  for each row execute function public.vokaboom_students_del_guard();
+
+-- Ändern direkt aus der App: prüft die Rechte der weiteren Lehrpersonen (Funktionen auf dem Server prüfen selbst)
+create or replace function public.vokaboom_students_guard()
+returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if current_user <> 'authenticated' then return new; end if;
+  if (to_jsonb(new) -> 'pics', to_jsonb(new) -> 'pw', to_jsonb(new) -> 'pw_prev') is distinct from (to_jsonb(old) -> 'pics', to_jsonb(old) -> 'pw', to_jsonb(old) -> 'pw_prev')
+      and not public.vokaboom_class_may(old.class_id, 'logins') then
+    raise exception 'not_allowed_logins' using errcode = '42501';
+  end if;
+  if (new.first_name, new.last_initial) is distinct from (old.first_name, old.last_initial) and not public.vokaboom_class_may(old.class_id, 'kids') then
+    raise exception 'not_allowed_kids' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists vokaboom_students_guard on public.vokaboom_students;
+create trigger vokaboom_students_guard before update on public.vokaboom_students
+  for each row execute function public.vokaboom_students_guard();
+
+create or replace function public.vokaboom_classes_guard()
+returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if current_user <> 'authenticated' then return new; end if;
+  if to_jsonb(new) -> 'class_pw' is distinct from to_jsonb(old) -> 'class_pw' and not public.vokaboom_class_may(old.id, 'logins') then
+    raise exception 'not_allowed_logins' using errcode = '42501';
+  end if;
+  if (to_jsonb(new) - 'class_pw') is distinct from (to_jsonb(old) - 'class_pw') and not public.vokaboom_class_may(old.id, 'settings') then
+    raise exception 'not_allowed_settings' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists vokaboom_classes_guard on public.vokaboom_classes;
+create trigger vokaboom_classes_guard before update on public.vokaboom_classes
+  for each row execute function public.vokaboom_classes_guard();
 
 drop policy if exists "übungsstand lesen" on public.vokaboom_progress;
 create policy "übungsstand lesen" on public.vokaboom_progress for select to authenticated
@@ -374,7 +441,7 @@ declare
   words text[] := array['baum', 'sonne', 'mond', 'stern', 'fisch', 'katze', 'hund', 'apfel', 'blume', 'wolke', 'pilz', 'vogel', 'fuchs', 'igel', 'frosch', 'biene', 'ball', 'boot', 'haus', 'herz', 'drache', 'pferd', 'maus', 'eule', 'wal', 'hase', 'kuh', 'panda', 'tiger', 'zebra', 'rakete', 'zug', 'auto', 'kirsche', 'birne', 'banane', 'keks', 'pizza', 'torte', 'krone', 'schiff', 'blitz', 'feuer', 'berg', 'insel', 'muschel', 'schnecke', 'raupe', 'kaktus', 'palme', 'ballon', 'gitarre', 'trommel', 'buch', 'stift', 'uhr', 'schuh', 'hut'];
   s jsonb; u text; tries integer; p text; fname text;
 begin
-  if not public.vokaboom_class_can(p_class) then
+  if not public.vokaboom_class_may(p_class, 'kids') then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
   if jsonb_typeof(p_students) <> 'array' or jsonb_array_length(p_students) > 60 then
@@ -545,7 +612,7 @@ begin
   return jsonb_build_object(
     'owner', (select jsonb_build_object('email', u.email, 'me', u.id = auth.uid()) from auth.users u where u.id = cl.teacher_id),
     'mine', own,
-    'teachers', coalesce((select jsonb_agg(jsonb_build_object('id', t.teacher_id, 'email', u.email, 'me', t.teacher_id = auth.uid()) order by t.added_at)
+    'teachers', coalesce((select jsonb_agg(jsonb_build_object('id', t.teacher_id, 'email', u.email, 'me', t.teacher_id = auth.uid(), 'perms', t.perms) order by t.added_at)
       from public.vokaboom_class_teachers t join auth.users u on u.id = t.teacher_id where t.class_id = p_class), '[]'::jsonb),
     'invites', case when own then coalesce((select jsonb_agg(jsonb_build_object('email', i.email, 'token', i.token, 'at', i.created_at) order by i.created_at)
       from public.vokaboom_class_invites i where i.class_id = p_class and i.accepted_at is null and i.created_at > now() - interval '30 days'), '[]'::jsonb) else '[]'::jsonb end);
@@ -562,6 +629,39 @@ begin
   end if;
   delete from public.vokaboom_class_teachers t where t.class_id = p_class and t.teacher_id = p_teacher;
 end;
+$$;
+
+-- Rechte einer weiteren Lehrperson festlegen (nur die Hauptlehrperson). Gilt auch in der verbundenen Teilmal-Klasse.
+create or replace function public.vokaboom_team_perms(p_class uuid, p_teacher uuid, p_perms jsonb)
+returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare clean jsonb := '{}'::jsonb; k text;
+begin
+  if not exists (select 1 from public.vokaboom_classes c where c.id = p_class and c.teacher_id = auth.uid()) then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  foreach k in array array['kids', 'del', 'logins', 'settings'] loop
+    if jsonb_typeof(p_perms -> k) = 'boolean' then clean := clean || jsonb_build_object(k, p_perms -> k); end if;
+  end loop;
+  update public.vokaboom_class_teachers t set perms = clean where t.class_id = p_class and t.teacher_id = p_teacher;
+  if not found then raise exception 'not_member' using errcode = 'P0001'; end if;
+  if to_regclass('public.einmaleins_class_teachers') is not null then
+    begin
+      execute 'update public.einmaleins_class_teachers t set perms = $1 from public.einmaleins_classes c
+        where c.id = t.class_id and c.vokaboom_class = $2 and c.teacher_id = $3 and t.teacher_id = $4'
+        using clean, p_class, auth.uid(), p_teacher;
+    exception when others then null; -- Teilmal kennt noch keine Rechte
+    end;
+  end if;
+  return clean;
+end;
+$$;
+
+-- Meine Rechte in den Klassen, in denen ich weitere Lehrperson bin: { "<Klasse>": { … } }
+create or replace function public.vokaboom_my_perms()
+returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_object_agg(t.class_id, t.perms), '{}'::jsonb) from public.vokaboom_class_teachers t where t.teacher_id = (select auth.uid());
 $$;
 
 -- Offene Einladung zurückziehen (wem die Klasse gehört)
@@ -586,9 +686,11 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 revoke execute on function public.vokaboom_invite_create(uuid, text, boolean), public.vokaboom_invite_accept(uuid), public.vokaboom_class_team(uuid),
-  public.vokaboom_team_remove(uuid, uuid), public.vokaboom_invite_delete(uuid), public.vokaboom_class_sets() from public, anon;
+  public.vokaboom_team_remove(uuid, uuid), public.vokaboom_invite_delete(uuid), public.vokaboom_class_sets(),
+  public.vokaboom_team_perms(uuid, uuid, jsonb), public.vokaboom_my_perms() from public, anon;
 grant execute on function public.vokaboom_invite_create(uuid, text, boolean), public.vokaboom_invite_accept(uuid), public.vokaboom_class_team(uuid),
-  public.vokaboom_team_remove(uuid, uuid), public.vokaboom_invite_delete(uuid), public.vokaboom_class_sets() to authenticated;
+  public.vokaboom_team_remove(uuid, uuid), public.vokaboom_invite_delete(uuid), public.vokaboom_class_sets(),
+  public.vokaboom_team_perms(uuid, uuid, jsonb), public.vokaboom_my_perms() to authenticated;
 revoke execute on function public.vokaboom_invite_info(uuid) from public;
 grant execute on function public.vokaboom_invite_info(uuid) to anon, authenticated;
 
