@@ -84,6 +84,14 @@ Piktogramme: Sergio Palao, ARASAAC (https://arasaac.org), Eigentum der Regierung
 
 „Teilen“ zeigt einen **QR-Code**, der die ganze Vokabelportion samt Bildern enthält. Mit „Groß anzeigen“ kannst du ihn am Beamer oder Whiteboard zeigen; die Kinder scannen ihn mit der Kamera ihres Handys oder Tablets und haben die Portion sofort in ihrem Browser. „Als Bild“ speichert den QR-Code, z. B. für ein Arbeitsblatt. „Link kopieren“ kopiert denselben Link, ohne ihn anzuzeigen. Eigene hochgeladene Fotos passen nicht in den QR-Code; dort werden automatisch Bilder gesucht.
 
+## Übersicht der Klasse (Lehrperson)
+
+Klasse → **Übersicht** zeigt pro Kind und Portion, wie viel und wie gut geübt wurde.
+
+- **Zuletzt geübt:** wann jedes Kind zuletzt geübt hat und der Stand aller Wörter.
+- **📅 Zeitraum:** Knöpfe **Heute, Seit gestern, 5 Tage, 10 Tage, 30 Tage** oder frei **von–bis** – mit dem Doppel-Regler unter den Balken (Übungszeit der Klasse pro Tag, bis zu 62 Tage zurück), mit den Datumsfeldern oder durch Antippen eines Balkens (nur dieser Tag). Alle Zahlen gelten dann nur für diese Tage: Übungszeit, wie viele Kinder geübt haben, Anzahl Antworten und wie viel richtig war, pro Kind und Portion (dazu klein «insgesamt»), die Wörter im Detail eines Kindes und die schwierigsten Wörter der Klasse. Der gewählte Zeitraum bleibt auf dem Gerät gespeichert.
+- Welche Wörter an welchem Tag geübt wurden, speichert Vokaboom seit dem **15.12.2026** (pro Tag und Wort: Antworten, falsch, fast richtig; 62 Tage lang). Für frühere Tage gibt es nur Zeit und Anzahl Antworten; die Übersicht weist darauf hin.
+
 ## Speichern und Anmelden
 
 Ohne Anmeldung wird alles nur im Browser gespeichert (localStorage).

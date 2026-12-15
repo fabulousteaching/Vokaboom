@@ -35,6 +35,7 @@ function trackWord(set, wid, mode, result) {
   m[0]++; if (result === 'wrong') m[1]++;
   if (typeof srsUpdate === 'function') srsUpdate(s, mode, result); // Wiederholen nach der Vergessenskurve (js/review.js)
   if (typeof plogAnswer === 'function') plogAnswer(set, mode, result === 'correct'); // Übersicht der Lehrperson (js/practicelog.js)
+  if (typeof plogWord === 'function') plogWord(set, wid, result);
   set.updated = Date.now();
   saveDB();
 }

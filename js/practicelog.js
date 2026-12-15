@@ -1,6 +1,7 @@
 /* Vokaboom – Übungszeit mitschreiben (für die Übersicht der Lehrperson)
  *
- * Pro Portion und Tag: set.progress.log = { "2026-11-23": { cards: [Sekunden, Antworten, richtig], "g:rain": [...] } }
+ * Pro Portion und Tag: set.progress.log = { "2026-11-23": { cards: [Sekunden, Antworten, richtig], "g:rain": [...], w: { Wort-ID: [Antworten, falsch, fast] } } }
+ * (w = jedes Wort aus den Übungen, seit 15.12.2026 – für «richtig» und «schwierige Wörter» in einem Zeitraum)
  * Zeit: alle 10 Sekunden, solange eine Übung oder ein Spiel offen ist, das Fenster sichtbar ist und das Kind in der
  * letzten Minute etwas getippt oder geklickt hat (wer weggeht, zählt nicht). Einträge älter als 62 Tage fallen weg.
  * Der Log wandert mit dem Übungsstand in die Cloud (vokaboom_progress) – nichts Zusätzliches in der Datenbank.
@@ -16,17 +17,21 @@ function plogDay(t = Date.now()) {
   const d = new Date(t);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-function plogBucket(set, key) {
+/** Eintrag von heute im Log einer Portion (neuer Tag: alte Tage aufräumen) */
+function plogToday(set) {
   const p = set.progress = set.progress || {};
   const log = p.log = p.log && typeof p.log === 'object' ? p.log : {};
   const day = plogDay();
-  if (!log[day]) { // neuer Tag: alte Tage aufräumen
+  if (!log[day]) {
     const cut = plogDay(Date.now() - PLOG_KEEP_DAYS * 864e5);
     Object.keys(log).forEach((d) => { if (d < cut) delete log[d]; });
     log[day] = {};
   }
-  const b = log[day][key];
-  return Array.isArray(b) && b.length === 3 ? b : (log[day][key] = [0, 0, 0]);
+  return log[day];
+}
+function plogBucket(set, key) {
+  const t = plogToday(set), b = t[key];
+  return Array.isArray(b) && b.length === 3 ? b : (t[key] = [0, 0, 0]);
 }
 /** Welche Portion und welche Übung ist gerade offen? */
 function plogContext() {
@@ -40,6 +45,16 @@ function plogContext() {
 function plogAnswer(set, key, ok) {
   if (!set || !key) return;
   try { const b = plogBucket(set, key); b[1]++; if (ok) b[2]++; } catch { /* egal */ }
+}
+/** Ein Wort zählen (aus trackWord): heute [Antworten, falsch, fast richtig] */
+function plogWord(set, wid, result) {
+  if (!set || !wid || !result) return;
+  try {
+    const t = plogToday(set);
+    const w = t.w && typeof t.w === 'object' && !Array.isArray(t.w) ? t.w : (t.w = {});
+    const b = Array.isArray(w[wid]) && w[wid].length === 3 ? w[wid] : (w[wid] = [0, 0, 0]);
+    b[0]++; if (result === 'wrong') b[1]++; if (result === 'almost') b[2]++;
+  } catch { /* egal */ }
 }
 setInterval(() => {
   if (document.hidden || Date.now() - plogInput > PLOG_IDLE) return;
@@ -122,4 +137,31 @@ function plogMin(sec) {
   const m = Math.round(sec / 60);
   if (m < 1) return '< 1 Min.';
   return m >= 60 ? `${Math.floor(m / 60)} Std. ${m % 60 ? `${m % 60} Min.` : ''}`.trim() : `${m} Min.`;
+}
+
+/* ---------- Zeitraum (von–bis) ---------- */
+const plogDayAdd = (key, n) => { const [y, m, d] = key.split('-').map(Number); return plogDay(new Date(y, m - 1, d + n).getTime()); };
+/** alle Tage von … bis … (beide inklusive) */
+function plogDaysRange(from, to) {
+  const out = new Set();
+  for (let d = from; d <= to && out.size < 400; d = plogDayAdd(d, 1)) out.add(d);
+  return out;
+}
+/** Wörter eines Übungsstands in einer Zeitspanne: { by: { wid: [n, falsch, fast] }, n, bad, almost, old } (old: Tage mit Antworten, aber ohne Wortzählung) */
+function plogWords(p, days) {
+  const out = { by: {}, n: 0, bad: 0, almost: 0, old: 0 };
+  const log = p && p.log && typeof p.log === 'object' ? p.log : {};
+  for (const [d, day] of Object.entries(log)) {
+    if (!days.has(d) || !day || typeof day !== 'object') continue;
+    const w = day.w && typeof day.w === 'object' ? day.w : null;
+    if (!w) { if (Object.entries(day).some(([k, b]) => Array.isArray(b) && b[1] && !k.startsWith('g:'))) out.old++; continue; }
+    for (const [wid, b] of Object.entries(w)) {
+      if (!Array.isArray(b)) continue;
+      const t = out.by[wid] = out.by[wid] || [0, 0, 0];
+      t[0] += +b[0] || 0; t[1] += +b[1] || 0; t[2] += +b[2] || 0;
+      out.n += +b[0] || 0; out.bad += +b[1] || 0; out.almost += +b[2] || 0;
+    }
+  }
+  out.acc = out.n ? (out.n - out.bad - out.almost * 0.5) / out.n : null;
+  return out;
 }

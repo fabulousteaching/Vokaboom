@@ -1574,8 +1574,8 @@ function fmtDay(t) {
   return days === 0 ? 'heute' : days === 1 ? 'gestern' : days < 7 ? `vor ${days} Tagen` : d.toLocaleDateString('de-CH', { day: 'numeric', month: 'numeric' });
 }
 
-/** Schwierigkeit pro Wort über alle Kinder */
-function wordDifficulty(c, setIds) {
+/** Schwierigkeit pro Wort über alle Kinder (days: nur diese Tage, aus dem Log – sonst insgesamt) */
+function wordDifficulty(c, setIds, days = null) {
   const prog = klass.progress[c.id] || {};
   const out = [];
   for (const sid of setIds) {
@@ -1584,7 +1584,8 @@ function wordDifficulty(c, setIds) {
     for (const w of set.words) {
       let n = 0, bad = 0, kidsTried = 0, kidsBad = 0;
       for (const st of studentsOf(c.id)) {
-        const s = prog[st.id]?.[sid]?.words?.[w.id];
+        const b = days ? plogWords(prog[st.id]?.[sid], days).by[w.id] : null;
+        const s = days ? (b ? { n: b[0], bad: b[1] } : null) : prog[st.id]?.[sid]?.words?.[w.id];
         if (!s || !s.n) continue;
         kidsTried++; n += s.n; bad += s.bad || 0; if (s.bad) kidsBad++;
       }
@@ -1594,24 +1595,121 @@ function wordDifficulty(c, setIds) {
   return out.filter((x) => x.n).sort((a, b) => b.rate - a.rate || b.kidsBad - a.kidsBad || b.n - a.n);
 }
 
+/* ---------- Zeitraum der Übersicht ----------
+   In der Ansicht «Zeitraum» wählt die Lehrperson Heute, Seit gestern, 5, 10 oder 30 Tage – oder mit dem Regler (zwei Griffe)
+   bzw. den Datumsfeldern von … bis …. Übungszeit, Antworten, Richtig, die Felder pro Portion, die schwierigen Wörter
+   (Kind und Klasse) zählen dann nur diese Tage. Grundlage ist das Log im Übungsstand (js/practicelog.js); die Wörter pro Tag
+   gibt es seit dem 15.12.2026. */
+const V_RANGE_KEY = 'vokaboom.ovRange';
+const V_PRESETS = [['1', 'Heute'], ['2', 'Seit gestern'], ['5', '5 Tage'], ['10', '10 Tage'], ['30', '30 Tage']];
+function vRangeState() {
+  if (!klass.vRange) { try { klass.vRange = JSON.parse(localStorage.getItem(V_RANGE_KEY) || 'null'); } catch { /* */ } }
+  const r = klass.vRange;
+  return r && (V_PRESETS.some(([v]) => v === r.preset) || (r.preset === 'custom' && /^\d{4}-\d\d-\d\d$/.test(r.from) && /^\d{4}-\d\d-\d\d$/.test(r.to))) ? r : (klass.vRange = { preset: '5' });
+}
+function vRangeSet(r) {
+  klass.vRange = r; klass.statMode = 'range';
+  try { localStorage.setItem(V_RANGE_KEY, JSON.stringify(r)); } catch { /* */ }
+}
+/** Gewählter Zeitraum { from, to, n } (Tage JJJJ-MM-TT, beide inklusive) */
+function vRange() {
+  const r = vRangeState(), end = plogDay();
+  if (r.preset !== 'custom') return { from: plogDayAdd(end, -(+r.preset - 1)), to: end, n: +r.preset, preset: true };
+  const [from, to] = r.from <= r.to ? [r.from, r.to] : [r.to, r.from];
+  return { from, to: to > end ? end : to, n: vDayCount(from, to > end ? end : to) };
+}
+const vDayDate = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
+const vDayShort = (key) => vDayDate(key).toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'numeric' });
+const vDayCount = (from, to) => Math.round((vDayDate(to) - vDayDate(from)) / 864e5) + 1;
+/** Überschrift: «Heute, Di., 15.12.» oder «Fr., 11.12. – heute · 5 Tage» */
+function vRangeLabel(R) {
+  const t = plogDay();
+  if (R.n === 1) return R.to === t ? `Heute, ${vDayShort(t)}` : R.to === plogDayAdd(t, -1) ? `Gestern, ${vDayShort(R.to)}` : vDayShort(R.to);
+  return `${vDayShort(R.from)} – ${R.to === t ? 'heute' : vDayShort(R.to)} · ${R.n} Tage`;
+}
+/** im Satz: «heute», «seit gestern», «in den letzten 5 Tagen», «am Mo., 7.12.», «vom Mo., 7.12. bis Fr., 11.12.» */
+function vRangeName(R) {
+  if (R.to === plogDay()) return plogSpanName(R.n);
+  return R.n === 1 ? `am ${vDayShort(R.to)}` : `vom ${vDayShort(R.from)} bis ${vDayShort(R.to)}`;
+}
+const vCap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Regler über der Übungszeit der Klasse pro Tag, dazu Knöpfe und Datumsfelder */
+function vRangePanelHTML(c, kids, R) {
+  const prog = klass.progress[c.id] || {}, end = plogDay(), st = vRangeState();
+  const per = {};
+  kids.forEach((k) => Object.values(prog[k.id] || {}).forEach((p) => Object.entries(p?.log || {}).forEach(([d, day]) => {
+    if (!day || typeof day !== 'object') return;
+    const o = per[d] || (per[d] = { sec: 0, n: 0 });
+    Object.values(day).forEach((b) => { if (Array.isArray(b)) { o.sec += +b[0] || 0; o.n += +b[1] || 0; } });
+  })));
+  let first = plogDayAdd(end, -13); // mindestens zwei Wochen
+  Object.keys(per).forEach((d) => { if (d < first && (per[d].sec || per[d].n)) first = d; });
+  const min = plogDayAdd(end, -(PLOG_KEEP_DAYS - 1));
+  const start = first < min ? min : first;
+  const span = [];
+  for (let d = start; d <= end; d = plogDayAdd(d, 1)) span.push(d);
+  const val = span.map((d) => (per[d] ? per[d].sec || per[d].n * 5 : 0));
+  const max = Math.max(1, ...val);
+  const idx = (d) => Math.max(0, Math.min(span.length - 1, Math.round((vDayDate(d) - vDayDate(start)) / 864e5)));
+  return `<div class="range-panel" id="range-panel" data-start="${start}">
+    <div class="stat-span-top"><strong id="range-label">${esc(vRangeLabel(R))}</strong></div>
+    <div class="seg small range-presets" role="group" aria-label="Zeitraum">${V_PRESETS.map(([v, t]) => `<button type="button" class="seg-btn" data-action="ov-range" data-r="${v}" aria-pressed="${st.preset === v}">${t}</button>`).join('')}</div>
+    <div class="range-chart" style="--n:${span.length}">
+      <div class="range-bars">${span.map((d, i) => `<i class="${d >= R.from && d <= R.to ? 'on' : ''}" data-i="${i}" data-action="ov-range-day" data-d="${d}" title="${esc(vDayShort(d))}: ${per[d] ? `${plogMin(per[d].sec)}, ${per[d].n} Antworten` : 'nicht geübt'}"><b style="height:${val[i] ? Math.max(4, (val[i] / max) * 100) : 0}%"></b></i>`).join('')}</div>
+      <div class="range-slider" style="--a:${idx(R.from)};--b:${idx(R.to)}">
+        <input type="range" id="rg-from" min="0" max="${span.length - 1}" step="1" value="${idx(R.from)}" aria-label="Von (Tag)">
+        <input type="range" id="rg-to" min="0" max="${span.length - 1}" step="1" value="${idx(R.to)}" aria-label="Bis (Tag)">
+      </div>
+      <div class="range-axis"><span>${esc(vDayShort(start))}</span><span>heute</span></div>
+    </div>
+    <div class="range-dates">
+      <label>von <input type="date" id="rg-d-from" value="${R.from}" min="${min}" max="${end}"></label>
+      <label>bis <input type="date" id="rg-d-to" value="${R.to}" min="${min}" max="${end}"></label>
+      <span class="muted small">Balken = Übungszeit der Klasse pro Tag · Regler ziehen, Daten wählen oder einen Balken antippen</span>
+    </div>
+  </div>`;
+}
+/** Zeitraum übernehmen (vom Regler, den Datumsfeldern oder einem Balken) */
+function vRangeCommit(from, to) {
+  const end = plogDay();
+  if (to > end) to = end;
+  if (from > to) [from, to] = [to, from];
+  const n = vDayCount(from, to), pre = to === end && V_PRESETS.find(([v]) => +v === n);
+  vRangeSet(pre ? { preset: pre[0] } : { preset: 'custom', from, to });
+  const focus = document.activeElement?.id; // mit der Tastatur: der Regler bleibt in der Hand
+  render();
+  if (focus && /^rg-/.test(focus)) $(`#${focus}`)?.focus({ preventScroll: true });
+}
+/** Regler: beim Ziehen gleich anzeigen (Beschriftung, Balken, Datumsfelder) */
+function vRangeSlide(moved) {
+  const panel = $('#range-panel'), f = $('#rg-from'), t = $('#rg-to');
+  if (!panel || !f || !t) return null;
+  let a = +f.value, b = +t.value;
+  if (a > b) { if (moved === f) b = a; else a = b; f.value = a; t.value = b; }
+  const start = panel.dataset.start, from = plogDayAdd(start, a), to = plogDayAdd(start, b);
+  $('#range-label').textContent = vRangeLabel({ from, to, n: vDayCount(from, to) });
+  panel.querySelectorAll('.range-bars i').forEach((el) => el.classList.toggle('on', +el.dataset.i >= a && +el.dataset.i <= b));
+  panel.querySelector('.range-slider').style.cssText = `--a:${a};--b:${b}`;
+  $('#rg-d-from').value = from; $('#rg-d-to').value = to;
+  return { from, to };
+}
+/** Wörter mit Fehlern im Zeitraum (aus plogWords) für eine Portion: [{ w, b: [n, falsch, fast] }] */
+const vHardWords = (set, wl, max = 8) => set.words.map((w) => ({ w, b: wl.by[w.id] })).filter((x) => x.b && (x.b[1] || x.b[2]))
+  .sort((x, y) => (y.b[1] + y.b[2] / 2) / y.b[0] - (x.b[1] + x.b[2] / 2) / x.b[0] || y.b[1] - x.b[1]).slice(0, max);
+const vHardHTML = (list) => `<ul class="hw-list">${list.map(({ w, b }) => `<li class="hw ${b[1] ? '' : 'almost'}"><span class="hw-word"><strong lang="en">${esc(w.foreign)}</strong> <span class="muted">${esc(w.german)}</span></span><span class="hw-tag">${[b[1] ? `${b[1]}× falsch` : '', b[2] ? `${b[2]}× fast richtig` : ''].filter(Boolean).join(', ')} von ${b[0]}</span></li>`).join('')}</ul>`;
 function classStatsHTML(c, kids) {
   const prog = klass.progress[c.id];
   const sets = (c.set_ids || []).map(getSet).filter(Boolean);
-  // Zwei Ansichten: „Zuletzt geübt“ (wann zuletzt, wie lange an dem Tag) oder eine Zeitspanne (letzte 1–60 Tage, per Regler)
-  const last = klass.statMode !== 'range', nDays = Math.max(1, Math.min(60, klass.statDays | 0 || 2));
-  const days = plogDaysN(nDays), rangeName = plogSpanName(nDays);
-  const QUICK = [[1, 'Heute'], [2, 'Seit gestern'], [3, '3 Tage'], [7, 'Woche'], [14, '2 Wochen'], [30, 'Monat']];
+  // Zwei Ansichten: „Zuletzt geübt“ (wann zuletzt, wie lange an dem Tag) oder ein Zeitraum (von–bis: Knöpfe, Regler, Datumsfelder)
+  const last = klass.statMode !== 'range', R = vRange();
+  const days = plogDaysRange(R.from, R.to), rangeName = vRangeName(R);
   const head = `<div class="stats-head"><h2>Übersicht</h2><button class="btn small ghost" data-action="stats-refresh">${icon('flip')} Aktualisieren</button></div>
     <div class="stat-ctl">
       <div class="seg stat-mode" role="tablist" aria-label="Ansicht">
         <button class="seg-btn" role="tab" data-action="stats-mode" data-mode="last" aria-pressed="${last}" aria-selected="${last}">🕒 Zuletzt geübt</button>
-        <button class="seg-btn" role="tab" data-action="stats-mode" data-mode="range" aria-pressed="${!last}" aria-selected="${!last}">📅 Zeitspanne</button>
+        <button class="seg-btn" role="tab" data-action="stats-mode" data-mode="range" aria-pressed="${!last}" aria-selected="${!last}">📅 Zeitraum</button>
       </div>
-      ${last ? '<p class="stat-ctl-note small muted">Wann hat jedes Kind zuletzt geübt – und wie lange an diesem Tag?</p>' : `<div class="stat-span">
-        <div class="stat-span-top"><strong id="stat-span-name">${nDays === 1 ? 'Heute' : nDays === 2 ? 'Gestern und heute' : `Letzte ${nDays} Tage`}</strong><span class="muted small" id="stat-span-dates">${plogSpanDates(nDays)}</span></div>
-        <input type="range" id="stat-days" min="1" max="60" step="1" value="${nDays}" aria-label="Zeitspanne in Tagen">
-        <div class="stat-quick">${QUICK.map(([n, l]) => `<button type="button" class="chip-btn ${n === nDays ? 'on' : ''}" data-action="stats-days" data-n="${n}">${l}</button>`).join('')}</div>
-      </div>`}
+      ${last ? '<p class="stat-ctl-note small muted">Wann hat jedes Kind zuletzt geübt – und wie lange an diesem Tag?</p>' : vRangePanelHTML(c, kids, R)}
     </div>`;
   if (klass.statsError) return `<div class="panel">${head}<p class="banner bad">${icon('x')} ${esc(klass.statsError)}</p></div>`;
   if (!prog) return `<div class="panel">${head}<p class="muted"><span class="spinner"></span> Wird geladen …</p></div>`;
@@ -1624,16 +1722,22 @@ function classStatsHTML(c, kids) {
   const daysFor = (st, set) => { if (!last) return days; const l = set ? lastOfSet(st, set) : lastOf(st); return new Set(l ? [l.day] : []); };
   const timeOf = (st, set) => plogSum(prog[st.id]?.[set.id], daysFor(st, set));
   const kidTime = (st) => (last ? lastOf(st)?.sec || 0 : kidSets(st).reduce((a, set) => a + timeOf(st, set).sec, 0));
+  // im Zeitraum: Antworten und richtige (Übungen und Spiele, alle Portionen) und die Wörter pro Portion
+  const kidAns = (st) => kidSets(st).reduce((a, set) => { const t = timeOf(st, set); a.n += t.n; a.ok += t.ok; return a; }, { n: 0, ok: 0 });
+  const wlCache = {}, wordsOf = (st, set) => wlCache[`${st.id}|${set.id}`] || (wlCache[`${st.id}|${set.id}`] = plogWords(prog[st.id]?.[set.id], days));
+  const rgN = last ? 0 : kids.reduce((a, st) => a + kidAns(st).n, 0), rgOk = last ? 0 : kids.reduce((a, st) => a + kidAns(st).ok, 0);
+  const rgOld = !last && kids.some((st) => kidSets(st).some((set) => wordsOf(st, set).old));
   const maxSec = Math.max(1, ...kids.map(kidTime));
   const totalSec = kids.reduce((a, st) => a + kidTime(st), 0), active = kids.filter((st) => kidTime(st) > 0).length;
   const recent = kids.filter((st) => { const l = lastOf(st); return l && plogAgoDays(l.day) <= 1; }).length, never = kids.filter((st) => !lastOf(st)).length;
   const tile = (big, small) => `<div class="stat-tile"><b>${big}</b><span>${small}</span></div>`;
   const summary = `<div class="stat-tiles">${last
     ? tile(`${recent} von ${kids.length}`, 'haben heute oder gestern geübt') + tile(String(kids.length - recent - never), 'haben länger nicht geübt') + (never ? tile(String(never), 'noch ohne Übungszeit') : '')
-    : tile(plogMin(totalSec), `${rangeName} geübt`) + tile(`${active} von ${kids.length}`, kids.length === 1 ? 'Kind hat geübt' : 'Kindern haben geübt') + (active ? tile(plogMin(totalSec / active), 'im Schnitt pro Kind, das geübt hat') : '')}</div>`;
+    : tile(plogMin(totalSec), `${rangeName} geübt`) + tile(`${active} von ${kids.length}`, kids.length === 1 ? 'Kind hat geübt' : 'Kindern haben geübt') + (active ? tile(plogMin(totalSec / active), 'im Schnitt pro Kind, das geübt hat') : '')
+      + (rgN ? tile(String(rgN), 'Antworten') + tile(pctTxt(rgOk / rgN), 'richtig') : '')}</div>`;
   const timeCell = (st) => {
     const s = kidTime(st), bar = `<span class="t-bar" aria-hidden="true"><i style="width:${Math.round((s / maxSec) * 100)}%"></i></span>`;
-    if (!last) return `<td class="cell time-cell ${s ? '' : 'empty'}"><b>${s ? plogMin(s) : '–'}</b>${s ? bar : ''}</td>`;
+    if (!last) { const a = kidAns(st); return `<td class="cell time-cell ${s || a.n ? '' : 'empty'}"><b>${s ? plogMin(s) : '–'}</b>${a.n ? `<small>${a.n} Antworten · ${pctTxt(a.ok / a.n)} richtig</small>` : ''}${s ? bar : ''}</td>`; }
     const l = lastOf(st);
     if (!l) return '<td class="cell time-cell empty"><small>noch nie</small></td>';
     const ago = plogAgoDays(l.day);
@@ -1658,12 +1762,18 @@ function classStatsHTML(c, kids) {
         const ls = last ? lastOfSet(st, set) : null;
         const tLine = `<small class="t-line">⏱ ${last ? (ls ? `${plogAgo(ls.day)} · ${plogMin(ls.sec)}` : 'noch keine Übungszeit') : tm.sec ? plogMin(tm.sec) : `${rangeName} nicht geübt`}</small>`;
         const attrs = `data-action="stats-cell" data-kid="${st.id}" data-set="${esc(set.id)}" tabindex="0" role="button" aria-pressed="${on}" title="Antippen: Übungen im Detail"`;
+        if (!last) { // Zeitraum: richtig und Wörter nur aus diesen Tagen, dazu klein der Stand insgesamt
+          const wl = wordsOf(st, set), all = k && k.n ? `<small class="muted">insgesamt ${pctTxt(k.acc)}</small>` : '';
+          if (!wl.n && !tm.sec) return `<td class="cell empty">–${all}</td>`;
+          return `<td class="cell click ${wl.n ? accClass(wl.acc) : ''} ${on ? 'on' : ''}" ${attrs}><b>${wl.n ? pctTxt(wl.acc) : '–'}</b><small>${wl.n ? `${wl.n} Antworten · ${Object.keys(wl.by).length} Wörter` : 'keine Wörter geübt'}</small>${tLine}${all}</td>`;
+        }
         if (!k || !k.n) return tm.sec ? `<td class="cell click ${on ? 'on' : ''}" ${attrs}><b>–</b>${tLine}</td>` : '<td class="cell empty">–</td>';
         return `<td class="cell click ${accClass(k.acc)} ${on ? 'on' : ''}" ${attrs}>
           <b>${pctTxt(k.acc)}</b><small>${k.words}/${k.total} Wörter · ${k.steps}/4 Übungen${k.test != null ? ` · Test ${k.test} %` : ''}</small>${tLine}<small class="muted">${fmtDay(k.last)}</small></td>`;
       }).join('')}
     </tr>`).join('')}</tbody></table></div>
-    <p class="muted small">${last ? '🕒 Zuletzt geübt = der letzte Tag, an dem das Kind geübt hat, und die aktive Übungszeit an diesem Tag. Grün = heute oder gestern, gelb = in der letzten Woche, grau = länger her.' : '⏱ = aktive Übungszeit in der gewählten Zeitspanne.'} Gezählt werden Übungen und Spiele; Pausen ohne Tippen zählen nicht. Tippe auf ein Feld für die einzelnen Übungen.
+    ${rgOld ? '<p class="hint">Richtig und Fehler pro Wort zählt Vokaboom pro Tag erst seit dem 15.12.2026 – für frühere Tage im Zeitraum sind nur Übungszeit und Antworten bekannt.</p>' : ''}
+    <p class="muted small">${last ? '🕒 Zuletzt geübt = der letzte Tag, an dem das Kind geübt hat, und die aktive Übungszeit an diesem Tag. Grün = heute oder gestern, gelb = in der letzten Woche, grau = länger her.' : '⏱ = aktive Übungszeit im gewählten Zeitraum, dazu Antworten und Anteil richtig (Übungen und Spiele). In den Portionen: richtig und Wörter aus den Übungen im Zeitraum, klein der Stand insgesamt.'} Gezählt werden Übungen und Spiele; Pausen ohne Tippen zählen nicht. Tippe auf ein Feld für die einzelnen Übungen.
       Prozent = Anteil richtiger Antworten in allen Übungen (fast richtig zählt halb). Tippe auf ein Kind für seine schwierigsten Wörter.
       🧠 Wiederholen: „fällig“ = Wörter, die das Kind heute wiederholen sollte; „sicher“ = im 5. Fach (sitzt seit über 2 Wochen). Rot = fällige Wörter und seit mehr als 4 Tagen nicht wiederholt.</p>`;
 
@@ -1684,7 +1794,8 @@ function classStatsHTML(c, kids) {
       <p class="small"><b>${plogMin(sum.sec)}</b> ${cdName} geübt${sum.days > 1 ? ` an ${sum.days} Tagen` : ''}${sum.n ? ` · ${sum.n} Antworten, ${Math.round((sum.ok / sum.n) * 100)} % richtig` : ''}</p>
       ${keys.length ? `<table class="ex-table"><thead><tr><th scope="col">Übung</th><th scope="col">Zeit</th><th scope="col">Antworten</th><th scope="col">richtig</th></tr></thead><tbody>
         ${keys.map((k) => { const [sec, n, ok] = sum.by[k]; return `<tr><th scope="row">${esc(plogLabel(k))}</th><td>${sec ? plogMin(sec) : '–'}</td><td>${n || '–'}</td><td>${n ? `<span class="pill ${accClass(ok / n)}">${Math.round((ok / n) * 100)} %</span>` : '–'}</td></tr>`; }).join('')}
-      </tbody></table>` : `<p class="muted small">${p.log ? 'In dieser Zeitspanne nichts geübt.' : 'Die Übungszeit wird erst seit dem 23. November gemessen – was das Kind vorher geübt hat, hat noch keine Minuten (Prozente und Lernweg zählen aber).'}</p>`}
+      </tbody></table>` : `<p class="muted small">${p.log ? 'In diesem Zeitraum nichts geübt.' : 'Die Übungszeit wird erst seit dem 23. November gemessen – was das Kind vorher geübt hat, hat noch keine Minuten (Prozente und Lernweg zählen aber).'}</p>`}
+      ${!last ? (() => { const wl = plogWords(p, daysFor(cdKid, cdSet)), hard = vHardWords(cdSet, wl, 12); return wl.n ? `<h4>Wörter ${esc(rangeName)}</h4><p class="small">${wl.n} Antworten zu ${Object.keys(wl.by).length} Wörtern · <span class="pill ${accClass(wl.acc)}">${pctTxt(wl.acc)}</span> richtig</p>${hard.length ? vHardHTML(hard) : '<p class="small">Keine Fehler. 🎉</p>'}` : ''; })() : ''}
       <h4>Lernweg (insgesamt)</h4>
       <ul class="ex-steps">${STEP.map(([k, l]) => `<li><span>${l}</span><span>${stepInfo(k)}</span></li>`).join('')}</ul>
     </div>`;
@@ -1697,6 +1808,14 @@ function classStatsHTML(c, kids) {
       ${sets.map((set) => {
         const p = prog[st.id]?.[set.id];
         const k = kidSetStats(p, set);
+        if (!last) { // Zeitraum: nur die Wörter aus diesen Tagen
+          const wl = wordsOf(st, set);
+          if (!wl.n) return `<div class="kd-set"><h4>${esc(set.name)}</h4><p class="muted small">${esc(vCap(rangeName))} keine Wörter geübt${k && k.n ? ` · insgesamt ${pctTxt(k.acc)}` : ''}.</p></div>`;
+          const hard = vHardWords(set, wl);
+          return `<div class="kd-set"><h4>${esc(set.name)} <span class="pill ${accClass(wl.acc)}">${pctTxt(wl.acc)}</span></h4>
+            <p class="small muted">${esc(vCap(rangeName))}: ${wl.n} Antworten zu ${Object.keys(wl.by).length} von ${set.words.length} Wörtern${k && k.n ? ` · insgesamt ${pctTxt(k.acc)}` : ''}</p>
+            ${hard.length ? vHardHTML(hard) : '<p class="small">Keine Fehler. 🎉</p>'}</div>`;
+        }
         if (!k || !k.n) return `<div class="kd-set"><h4>${esc(set.name)}</h4><p class="muted small">Noch nicht geübt.</p></div>`;
         const hard = set.words.map((w) => ({ w, s: p.words?.[w.id] })).filter((x) => x.s && x.s.bad)
           .sort((a, b) => b.s.bad / b.s.n - a.s.bad / a.s.n || b.s.bad - a.s.bad).slice(0, 8);
@@ -1708,15 +1827,15 @@ function classStatsHTML(c, kids) {
   }
 
   const sel = klass.statSet && (klass.statSet === 'all' || sets.some((s) => s.id === klass.statSet)) ? klass.statSet : sets[0].id;
-  const diff = wordDifficulty(c, sel === 'all' ? sets.map((s) => s.id) : [sel]);
+  const diff = wordDifficulty(c, sel === 'all' ? sets.map((s) => s.id) : [sel], last ? null : days);
   const words = `<div class="panel">
-    <div class="stats-head"><h3>Schwierigste Wörter der Klasse</h3>
+    <div class="stats-head"><h3>Schwierigste Wörter der Klasse${last ? '' : ` <small class="muted">${esc(rangeName)}</small>`}</h3>
       <select id="stat-set" aria-label="Portion">${sets.length > 1 ? `<option value="all" ${sel === 'all' ? 'selected' : ''}>Alle Portionen</option>` : ''}${sets.map((s) => `<option value="${s.id}" ${sel === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
     ${diff.length ? `<ol class="diff-list">${diff.slice(0, 40).map((d) => `<li class="diff-row">
         <span class="diff-word"><strong lang="en">${esc(d.w.foreign)}</strong> <span class="muted">${esc(d.w.german)}</span>${sel === 'all' ? ` <small class="muted">· ${esc(d.set.name)}</small>` : ''}</span>
         <span class="diff-bar" aria-hidden="true"><i style="width:${(d.rate * 100).toFixed(1)}%"></i></span>
         <span class="diff-num"><b>${Math.round(d.rate * 100)} %</b> falsch · ${d.kidsBad} von ${d.kidsTried} ${d.kidsTried === 1 ? 'Kind' : 'Kindern'}</span>
-      </li>`).join('')}</ol>` : '<p class="empty">Noch keine Übungsdaten für diese Portion.</p>'}
+      </li>`).join('')}</ol>` : `<p class="empty">${last ? 'Noch keine Übungsdaten für diese Portion.' : `${esc(vCap(rangeName))} keine Fehler gespeichert.`}</p>`}
   </div>`;
   return `<div class="panel">${head}${matrix}</div>${cellDetail}${detail}${words}`;
 }
@@ -1753,7 +1872,8 @@ const classActions = {
   'cards-pdf': () => downloadCardsPDF(),
   'stats-refresh': () => refreshStats(),
   'stats-mode': (el) => { klass.statMode = el.dataset.mode === 'range' ? 'range' : 'last'; render(); },
-  'stats-days': (el) => { klass.statMode = 'range'; klass.statDays = Math.max(1, Math.min(60, +el.dataset.n || 2)); render(); },
+  'ov-range': (el) => { vRangeSet({ preset: el.dataset.r }); render(); },
+  'ov-range-day': (el) => vRangeCommit(el.dataset.d, el.dataset.d),
   'stats-cell': (el) => {
     const k = el.dataset.kid, s = el.dataset.set;
     klass.cellDetail = !k || (klass.cellDetail && klass.cellDetail.kid === k && klass.cellDetail.set === s) ? null : { kid: k, set: s };
@@ -1779,14 +1899,12 @@ const classActions = {
   'kid-refresh': async () => { closeModal(true); try { await kidRefresh(); toast('Auf dem neuesten Stand.'); } catch (e) { toast(kidErrorText(e), 'bad'); } },
 };
 
-document.addEventListener('input', (e) => { // Regler: Beschriftung läuft mit, gerechnet wird beim Loslassen
-  if (e.target.id !== 'stat-days') return;
-  const n = +e.target.value, nm = document.getElementById('stat-span-name'), dt = document.getElementById('stat-span-dates');
-  if (nm) nm.textContent = n === 1 ? 'Heute' : n === 2 ? 'Gestern und heute' : `Letzte ${n} Tage`;
-  if (dt) dt.textContent = plogSpanDates(n);
+document.addEventListener('input', (e) => { // Zeitraum-Regler: Beschriftung und Balken laufen mit, gerechnet wird beim Loslassen
+  if (e.target.id === 'rg-from' || e.target.id === 'rg-to') vRangeSlide(e.target);
 });
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'stat-days') { klass.statDays = Math.max(1, Math.min(60, +e.target.value || 2)); render(); return; }
+  if (e.target.id === 'rg-from' || e.target.id === 'rg-to') { const r = vRangeSlide(e.target); if (r) vRangeCommit(r.from, r.to); return; }
+  if (e.target.id === 'rg-d-from' || e.target.id === 'rg-d-to') { const f = $('#rg-d-from')?.value, t = $('#rg-d-to')?.value; if (f && t) vRangeCommit(f, t); return; }
   if (e.target.id === 'stat-set') { klass.statSet = e.target.value; render(); }
 });
 document.addEventListener('visibilitychange', () => {
