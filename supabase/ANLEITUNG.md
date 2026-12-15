@@ -262,6 +262,24 @@ Vokaboom liest die Vokabeln mit einer Google-Stimme in Studio-Qualität vor. Jed
 
 Fehlt die Funktion oder der Schlüssel, zeigt Vokaboom in der Portion einen Hinweis und liest vorläufig wie bisher. Meldet die Funktion „Invalid JWT“ (401), in Supabase bei der Funktion **„Verify JWT“ ausschalten** – die Funktion prüft die Anmeldung selbst.
 
+## Einladungen per E-Mail (Lehrpersonen einladen)
+
+Lädt eine Lehrperson jemanden zu ihrer Klasse ein, kann Vokaboom (und Teilmal) die Einladung **direkt per E-Mail verschicken**. Einmal einrichten genügt für beide Tools. Ohne diese Einrichtung öffnet sich wie bisher das eigene Mailprogramm mit fertigem Text, oder man kopiert den Link.
+
+Absender ist eine Adresse deiner Domain (z. B. `einladung@fabulousteaching.ch`) mit dem Namen «Vokaboom» bzw. «Teilmal». Antworten gehen direkt an die einladende Lehrperson. An den E-Mail-Dienst gehen nur die beiden Adressen, der Klassenname und der Link, keine Daten der Kinder. Grenzen: dieselbe Einladung höchstens 5-mal (frühestens nach 1 Minute nochmals), höchstens 20 E-Mails pro Lehrperson und Tag, 250 insgesamt pro Tag.
+
+1. **E-Mail-Dienst:** Konto bei [Brevo](https://www.brevo.com) (Firma in Frankreich, Server in der EU, gratis bis 300 E-Mails pro Tag). Hast du Brevo schon für die Supabase-E-Mails eingerichtet (Abschnitt 4), nimm dasselbe Konto.
+2. **Domain bestätigen:** Brevo → **Senders, Domains & Dedicated IPs** → **Domains** → `fabulousteaching.ch` hinzufügen und die angezeigten DNS-Einträge (Brevo-Code, DKIM, DMARC) beim Anbieter deiner Domain eintragen. Ohne bestätigte Domain landen die E-Mails oft im Spam oder kommen gar nicht an.
+3. **API-Schlüssel:** Brevo → **SMTP & API** → **API Keys** → **Generate a new API key**. (Nie in die App oder in den Chat kopieren.)
+4. **SQL:** `supabase/einladung-mail.sql` im SQL-Editor ausführen (gilt für Vokaboom und Teilmal).
+5. **Funktion anlegen:** Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor** → Name genau `invite-mail` → den ganzen Inhalt von `supabase/functions/invite-mail/index.ts` einfügen → **Deploy**. Bei der Funktion **«Verify JWT» ausschalten** (sie prüft die Anmeldung selbst).
+6. **Secrets:** Supabase → **Edge Functions** → **Secrets** → **Add new secret**:
+   - `BREVO_API_KEY` = der Schlüssel aus Schritt 3
+   - `MAIL_FROM` = die Absender-Adresse, z. B. `einladung@fabulousteaching.ch` (muss zur bestätigten Domain gehören)
+7. **Testen:** In einer eigenen Klasse eine zweite Adresse von dir einladen. Es erscheint «Einladung verschickt», und die E-Mail kommt an.
+
+Statt Brevo geht auch [Resend](https://resend.com): dann das Secret `RESEND_API_KEY` statt `BREVO_API_KEY` (Domain dort ebenfalls bestätigen).
+
 ## Aussprechen: Vergleich mit der Vorlage
 
 - Die Punkte werden wie bisher ohne Vorlage berechnet (die Anhebung im Verhältnis zur Vorlage war zu grosszügig und ist ausgeschaltet).
