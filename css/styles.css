@@ -852,7 +852,11 @@ body.set-dragging .lang-tabs .seg-btn[aria-selected="false"] { outline: 2px dash
 .paste-zone:focus { border-color: var(--brand); background: var(--brand-wash); }
 .settings { display: grid; gap: 1rem; }
 .switch { display: flex; align-items: center; gap: .7rem; font-weight: 500; cursor: pointer; }
-.switch input { width: 22px; height: 22px; accent-color: var(--brand); }
+.switch input { width: 22px; height: 22px; accent-color: var(--brand); flex: none; }
+/* Schalter mit Beschreibung darunter (z. B. «Auch in Teilmal einladen»): Titel, darunter klein die Erklärung; Häkchen oben */
+.switch.big span small { display: block; margin-top: .15rem; color: var(--ink-3); font-weight: 400; font-size: .88rem; line-height: 1.4; }
+.switch.big { align-items: flex-start; }
+.switch.big input { margin-top: .15rem; }
 input[type="range"] { accent-color: var(--brand); width: 100%; }
 .share-box { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; resize: vertical; word-break: break-all; }
 
